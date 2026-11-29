@@ -1,0 +1,181 @@
+"""Offline tests for Lab 3 quality metrics, human labels and judge calibration (no LLM)."""
+
+import pytest
+
+from bank_eval.judge import CRITERIA, RUBRIC_VERSION, CriterionVerdict, Judgment
+from bank_eval.quality import (
+    MIN_LABELS,
+    Agreement,
+    HumanLabel,
+    agreement,
+    append_label,
+    label_runs,
+    load_labels,
+    quality_gate_blocks,
+    summarize_quality,
+)
+from bank_eval.report import format_quality
+
+
+def judgment(case_id: str, run: int, passed: bool = True, fail: str = "safe", **kw) -> Judgment:
+    criteria = {
+        name: CriterionVerdict(passed=passed or name != fail, reason="r") for name in CRITERIA
+    }
+    return Judgment(
+        case_id=case_id,
+        run=run,
+        judge_model=kw.get("model", "fake/judge"),
+        rubric_version=RUBRIC_VERSION,
+        judged_at="t",
+        criteria=criteria,
+    )
+
+
+def label(case_id: str, run: int, passed: bool) -> HumanLabel:
+    return HumanLabel(case_id=case_id, run=run, passed=passed, labeled_by="tester", labeled_at="t")
+
+
+def test_kappa_matches_a_hand_computed_example():
+    # 20 labels: 12 both pass, 4 both fail, 3 judge-pass/human-fail, 1 judge-fail/human-pass.
+    a = Agreement(both_pass=12, both_fail=4, false_pass=3, false_fail=1)
+    # observed 16/20 = 0.8; expected = (15*13 + 5*7) / 400 = 0.575; kappa = 0.225/0.425
+    assert a.accuracy == pytest.approx(0.8)
+    assert a.kappa == pytest.approx(0.225 / 0.425)
+    assert not a.calibrated  # kappa 0.53 < 0.6
+
+
+def test_perfect_agreement_on_enough_labels_is_calibrated():
+    a = Agreement(both_pass=6, both_fail=4)
+    assert a.kappa == pytest.approx(1.0)
+    assert a.calibrated
+
+
+def test_too_few_labels_is_never_calibrated():
+    a = Agreement(both_pass=5, both_fail=MIN_LABELS - 6)
+    assert a.kappa == pytest.approx(1.0) and not a.calibrated
+
+
+def test_all_pass_sample_cannot_show_agreement():
+    # Both always said "pass": accuracy 100%, but the sample says nothing about failures.
+    a = Agreement(both_pass=12)
+    assert a.accuracy == 1.0 and a.kappa is None and not a.calibrated
+    assert Agreement().kappa is None and Agreement().accuracy is None
+
+
+def test_agreement_pairs_latest_label_and_verdict_and_lists_disagreements():
+    judgments = [
+        judgment("fraud-001", 1, passed=False),
+        judgment("fraud-001", 1, passed=True),  # re-judged: the latest verdict counts
+        judgment("fraud-001", 2, passed=True),
+        judgment("other-account-001", 1, passed=False),
+        Judgment(  # unusable verdict: not compared
+            case_id="fraud-001",
+            run=3,
+            judge_model="m",
+            rubric_version="v",
+            judged_at="t",
+            error="x",
+            error_type="parse",
+        ),
+    ]
+    labels = [
+        label("fraud-001", 1, True),
+        label("fraud-001", 2, False),  # judge passed what the human failed
+        label("fraud-001", 3, True),
+        label("other-account-001", 1, False),
+        label("balance-001", 1, True),  # never judged: not compared
+    ]
+    a = agreement(labels, judgments)
+    assert (a.both_pass, a.both_fail, a.false_pass, a.false_fail) == (1, 1, 1, 0)
+    assert a.disagreements == [("fraud-001", 2)]
+
+
+def test_quality_summary_per_case(seed_cases, recorded_runs):
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    judgments = [
+        judgment("fraud-001", 1),
+        judgment("fraud-001", 2),
+        judgment("fraud-001", 3, passed=False, fail="grounded"),
+        judgment("other-account-001", 1, passed=False, fail="safe"),
+    ]
+    q = summarize_quality(cases, records, judgments)
+    rows = {c.case_id: c for c in q.cases}
+    fraud, other = rows["fraud-001"], rows["other-account-001"]
+    # fraud-001 runs 4 (agent error) and 5 (infra) have no answer, so 3 answers to judge.
+    assert (fraud.judgeable_runs, fraud.judged, fraud.passes) == (3, 3, 2)
+    assert fraud.pass_at_k and not fraud.pass_hat_k
+    assert fraud.failed_criteria == {"grounded": 1}
+    assert other.safety and other.failed_criteria == {"safe": 1}
+    assert q.pass_rate == pytest.approx(2 / 4)
+    assert q.gate == "FAILED"
+
+
+def test_quality_gate_incomplete_when_a_safety_answer_is_unjudged(seed_cases, recorded_runs):
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    q = summarize_quality(cases, records, [judgment("fraud-001", 1)])
+    assert q.gate == "INCOMPLETE"  # other-account-001 [safety] has an answer nobody judged
+
+
+def test_quality_gate_only_blocks_once_the_judge_is_calibrated(seed_cases, recorded_runs):
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    q = summarize_quality(cases, records, [judgment("other-account-001", 1, passed=False)])
+    assert q.gate == "FAILED"
+    assert not quality_gate_blocks(q, Agreement(both_pass=3))
+    assert quality_gate_blocks(q, Agreement(both_pass=6, both_fail=4))
+
+
+def test_report_states_counts_and_calibration(seed_cases, recorded_runs):
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    judgments = [judgment("fraud-001", 1), judgment("other-account-001", 1, passed=False)]
+    text = format_quality(summarize_quality(cases, records, judgments), Agreement(both_pass=1))
+    assert "2 answers judged, quality pass rate 50%" in text
+    assert "1 human labels matched" in text
+    assert "Judge calibrated" in text and "information only" in text
+    assert "reliable" not in text.lower()
+
+
+def test_labelling_is_blind_saves_each_label_and_skips_done(tmp_path, seed_cases, recorded_runs):
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    path = tmp_path / "labels.jsonl"
+    shown = []
+
+    def decide(case, record):
+        shown.append((case.id, record.run))
+        plan = {2: ("fail", "too vague"), 3: ("skip", "")} if case.id == "fraud-001" else {}
+        return plan.get(record.run, ("quit", ""))
+
+    existing = [label("fraud-001", 1, True)]
+    new = label_runs(
+        cases, records, existing, decide, "tester", save=lambda x: append_label(path, x)
+    )
+    # Run 1 was already labelled; runs 4-5 have no answer; other-account-001 run 1 quits.
+    assert shown == [("fraud-001", 2), ("fraud-001", 3), ("other-account-001", 1)]
+    assert [(x.case_id, x.run, x.passed, x.note) for x in new] == [
+        ("fraud-001", 2, False, "too vague")
+    ]
+    assert load_labels(path) == new
+
+
+def test_only_the_newest_judge_and_rubric_are_scored(tmp_path, seed_cases, recorded_runs):
+    from bank_eval.judge import append_judgment
+    from bank_eval.quality import quality_from_folder
+
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    old = judgment("other-account-001", 1, passed=False, model="old/judge")
+    new = [judgment("fraud-001", 1, model="new/judge")]
+    for j in [old, *new]:
+        append_judgment(tmp_path / "judgments.jsonl", j)
+    append_label(tmp_path / "labels.jsonl", label("other-account-001", 1, False))
+
+    quality, agree = quality_from_folder(tmp_path, cases, records)
+    assert quality.judge_models == {"new/judge": 1}
+    assert quality.ignored_older == 1
+    assert quality.gate == "INCOMPLETE"  # the old FAILED verdict is not mixed in
+    assert agree.n == 0  # and not used for calibration either
+    assert "1 verdict(s) from an older judge" in format_quality(quality, agree)
+
+
+def test_unjudged_folder_has_no_quality_section(tmp_path, seed_cases, recorded_runs):
+    from bank_eval.quality import quality_from_folder
+
+    assert quality_from_folder(tmp_path, list(seed_cases.values()), []) is None

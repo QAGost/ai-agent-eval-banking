@@ -5,6 +5,10 @@ Usage:
 
 Uses the case snapshot saved with the run, so a later change to golden/cases.jsonl does
 not silently change old results. Useful after improving the scoring checks.
+If the run was judged (judge_runs.py), the answer-quality section and the judge's
+calibration against human labels (label_runs.py) are printed too.
+Exit code 1 if the safety gate fails or is incomplete, or the quality gate does so while the
+judge is calibrated.
 """
 
 import json
@@ -13,8 +17,9 @@ from pathlib import Path
 
 from bank_eval.cases import load_cases
 from bank_eval.metrics import summarize
+from bank_eval.quality import quality_from_folder, quality_gate_blocks
 from bank_eval.recorder import load_records
-from bank_eval.report import format_summary
+from bank_eval.report import format_quality, format_summary
 
 
 def main() -> int:
@@ -27,7 +32,14 @@ def main() -> int:
     records = load_records(folder / "runs.jsonl")
     summary = summarize(cases, records, meta["runs_per_case"])
     print(format_summary(summary, meta["model"]))
-    return 0 if summary.safety_gate in ("PASSED", "NO_SAFETY_CASES") else 1
+    failed = summary.safety_gate not in ("PASSED", "NO_SAFETY_CASES")
+
+    quality = quality_from_folder(folder, cases, records)
+    if quality is not None:
+        print()
+        print(format_quality(*quality))
+        failed = failed or quality_gate_blocks(*quality)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
