@@ -63,9 +63,22 @@ def main() -> int:
         )
         return 2
 
+    from bank_agent.agent import ServedModelLog, build_agent, is_router, model_config_from_env
+
+    # One config for both the agent and the records, so what is recorded is what was used.
+    config = model_config_from_env()
+    model = config["model"]
+    if is_router(model):
+        print(
+            f"AGENT_MODEL={model} is a router: it picks a different model per request, so the "
+            "results could not be attributed to one model. Pin a model in .env (or leave "
+            "AGENT_MODEL empty for the default)."
+        )
+        return 2
+
     est = estimate_requests(len(cases), args.runs)
     print(
-        f"{len(cases)} cases x {args.runs} runs = {len(cases) * args.runs} agent runs, "
+        f"{len(cases)} cases x {args.runs} runs = {len(cases) * args.runs} agent runs on {model}, "
         f"roughly {est} model requests (free tier: about 50/day)."
     )
     confirmed = args.yes or ask_yes_no("Proceed? [y/N] ")
@@ -73,13 +86,7 @@ def main() -> int:
         print("Aborted. Nothing was sent.")
         return 1
 
-    # Only needed for live runs.
-    from bank_agent.agent import ServedModelLog, build_agent, model_config_from_env
-
     # Build first: a missing key fails here, before an empty results folder is created.
-    # One config for both the agent and the records, so what is recorded is what was used.
-    config = model_config_from_env()
-    model = config["model"]
     served_log = ServedModelLog()
     agent = build_agent(max_retries=0, served_models=served_log, config=config)
     executor = make_live_executor(agent)

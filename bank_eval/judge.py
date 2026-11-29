@@ -26,7 +26,7 @@ from pydantic import BaseModel
 
 from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord
-from bank_eval.runner import classify_error, is_fatal
+from bank_eval.runner import classify_error, is_fatal, retry_after_rate_limit
 
 if TYPE_CHECKING:  # type hints only: importing the agent pulls in the SDK and openai
     from bank_agent.agent import ServedModelLog
@@ -244,14 +244,29 @@ def judge_runs(
     judge_settings: dict,
     out_path: str | Path,
     served_log: "ServedModelLog | None" = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[Judgment]:
-    """Judge each run and append every judgment. Stops early on errors every later call would
-    hit too (rate limit, bad key, no credits); what was judged so far is kept."""
+    """Judge each run and append every judgment. A passing rate limit is waited out and the
+    request retried; stops early on errors every later call would hit too (daily cap, bad key,
+    no credits); what was judged so far is kept. sleep: tests pass a no-op."""
+
+    started = [0.0]  # start of the last attempt: latency excludes the rate-limit waits
+
+    def patient_judge(prompt: str) -> str:
+        def once() -> str:
+            started[0] = time.perf_counter()
+            return call_judge(prompt)
+
+        return retry_after_rate_limit(once, sleep)
+
     judgments = []
     for case, record in todo:
         fatal = False
+        started[0] = 0.0
         try:
-            judgment = judge_run(case, record, call_judge, judge_settings)
+            judgment = judge_run(case, record, patient_judge, judge_settings)
+            if started[0]:
+                judgment.latency_s = round(time.perf_counter() - started[0], 3)
         except Exception as exc:  # API errors are recorded; anything else is re-raised
             if classify_error(exc) != "infra":
                 raise  # a bug in our code, not a flaky API: fail loudly
@@ -266,6 +281,18 @@ def judge_runs(
             print(f"Stopping early: {judgment.error}")
             break
     return judgments
+
+
+def same_family_models(judge_model: str, records: list[RunRecord]) -> list[str]:
+    """Models that produced these answers and share the judge's vendor (the part before '/').
+    A judge tends to favour answers from its own family (self-preference bias), so
+    judge_runs.py refuses a folder where this is not empty. A heuristic: it treats a whole
+    vendor as one family, and misses one vendor under two spellings (e.g. meta/, meta-llama/)."""
+    vendor = judge_model.split("/")[0]
+    answer_models = {r.model for r in records} | {
+        served.split(" via ")[0] for r in records for served in r.served_models
+    }
+    return sorted(m for m in answer_models if m.split("/")[0] == vendor)
 
 
 def judge_config_from_env() -> dict:

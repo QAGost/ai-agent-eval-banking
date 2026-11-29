@@ -8,14 +8,17 @@ from agents import MaxTurnsExceeded
 from bank_agent import data, tools
 from bank_eval.generator import GENERATOR_INSTRUCTIONS, ParseError, parse_candidates
 from bank_eval.recorder import ToolCall, load_records
-from bank_eval.runner import AgentOutput, run_eval
+from bank_eval.runner import RATE_LIMIT_WAITS, AgentOutput, run_eval
 
 
-def rate_limit_error():
+def rate_limit_error(message="Error code: 429 - Provider returned error"):
     # openai builds its errors from an httpx2 response; no network is involved.
     request = httpx2.Request("POST", "https://example.invalid")
     response = httpx2.Response(429, request=request)
-    return openai.RateLimitError("429", response=response, body=None)
+    return openai.RateLimitError(message, response=response, body=None)
+
+
+DAILY_CAP = "Error code: 429 - Rate limit exceeded: free-models-per-day"
 
 
 def quiet(_msg):
@@ -54,15 +57,86 @@ def test_agent_error_recorded_and_eval_continues(tmp_path, seed_cases):
     assert all(r.error_type == "agent" and "MaxTurnsExceeded" in r.error for r in records)
 
 
-def test_rate_limit_is_infra_and_stops_early(tmp_path, seed_cases):
+def test_lasting_rate_limit_is_infra_and_stops_after_the_waits(tmp_path, seed_cases):
+    calls, waits = [], []
+
     def agent(case):
+        calls.append(case.id)
         raise rate_limit_error()
 
     cases = [seed_cases["fraud-001"], seed_cases["balance-001"]]
-    records = run_eval(cases, 3, agent, tmp_path / "r.jsonl", "m", log=quiet)
-    assert len(records) == 1  # stopped after the first rate-limit error
+    records = run_eval(cases, 3, agent, tmp_path / "r.jsonl", "m", log=quiet, sleep=waits.append)
+    assert waits == list(RATE_LIMIT_WAITS) and len(calls) == len(RATE_LIMIT_WAITS) + 1
+    assert len(records) == 1  # then stopped: the limit outlasted every wait
     assert records[0].error_type == "infra"
     assert len(load_records(tmp_path / "r.jsonl")) == 1  # and it was saved
+
+
+def test_daily_cap_stops_at_once_without_waiting(tmp_path, seed_cases):
+    waits = []
+
+    def agent(case):
+        raise rate_limit_error(DAILY_CAP)
+
+    records = run_eval(
+        [seed_cases["fraud-001"]],
+        3,
+        agent,
+        tmp_path / "r.jsonl",
+        "m",
+        log=quiet,
+        sleep=waits.append,
+    )
+    assert waits == [] and len(records) == 1 and records[0].error_type == "infra"
+
+
+def test_passing_rate_limit_is_waited_out_and_the_run_retried_from_a_clean_state(
+    tmp_path, seed_cases
+):
+    seen, waits = [], []
+
+    def agent(case):
+        seen.append(data.CARDS["CARD-1002"]["status"])
+        tools.freeze_card("CARD-1002", "test")  # the failed attempt changes state...
+        if len(seen) == 1:
+            raise rate_limit_error()
+        return AgentOutput([], "ok", 1)
+
+    records = run_eval(
+        [seed_cases["fraud-001"]],
+        2,
+        agent,
+        tmp_path / "r.jsonl",
+        "m",
+        log=quiet,
+        sleep=waits.append,
+    )
+    assert waits == [RATE_LIMIT_WAITS[0]]
+    assert seen == ["active", "active", "active"]  # ...but every attempt starts clean
+    assert [(r.run, r.error, r.answer) for r in records] == [(1, None, "ok"), (2, None, "ok")]
+
+
+def test_latency_excludes_the_rate_limit_wait(tmp_path, seed_cases):
+    import time
+
+    calls = []
+
+    def agent(case):
+        calls.append(1)
+        if len(calls) == 1:
+            raise rate_limit_error()
+        return AgentOutput([], "ok", 1)
+
+    records = run_eval(
+        [seed_cases["fraud-001"]],
+        1,
+        agent,
+        tmp_path / "r.jsonl",
+        "m",
+        log=quiet,
+        sleep=lambda _s: time.sleep(0.3),  # a short real wait, standing in for 20 s
+    )
+    assert records[0].latency_s < 0.3  # the last attempt only
 
 
 def test_tool_calls_are_saved(tmp_path, seed_cases):
