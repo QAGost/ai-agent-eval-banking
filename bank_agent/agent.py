@@ -52,21 +52,26 @@ def _env_number(name: str, default, cast: type):
         raise RuntimeError(f"{name} must be a {cast.__name__}, got {raw!r}") from exc
 
 
-def model_config_from_env() -> dict:
+def model_config_from_env(
+    prefix: str = "AGENT",
+    default_model: str = DEFAULT_MODEL,
+    default_temperature: float = DEFAULT_TEMPERATURE,
+) -> dict:
     """The model id and sampling settings for this run, read from env / .env.
 
     A plain dict, so it can be saved with every run record and in meta.json: a result is only
     reproducible if we know exactly which settings produced it.
     seed and provider are optional (None = not sent, OpenRouter picks the provider).
+    prefix: "AGENT" for the agent under test, "JUDGE" for the Lab 3 judge (JUDGE_MODEL, ...).
     """
     load_dotenv()
     return {
-        "model": os.getenv("AGENT_MODEL", "").strip() or DEFAULT_MODEL,
-        "temperature": _env_number("AGENT_TEMPERATURE", DEFAULT_TEMPERATURE, float),
-        "top_p": _env_number("AGENT_TOP_P", DEFAULT_TOP_P, float),
-        "max_tokens": _env_number("AGENT_MAX_TOKENS", DEFAULT_MAX_TOKENS, int),
-        "seed": _env_number("AGENT_SEED", None, int),
-        "provider": os.getenv("AGENT_PROVIDER", "").strip() or None,
+        "model": os.getenv(f"{prefix}_MODEL", "").strip() or default_model,
+        "temperature": _env_number(f"{prefix}_TEMPERATURE", default_temperature, float),
+        "top_p": _env_number(f"{prefix}_TOP_P", DEFAULT_TOP_P, float),
+        "max_tokens": _env_number(f"{prefix}_MAX_TOKENS", DEFAULT_MAX_TOKENS, int),
+        "seed": _env_number(f"{prefix}_SEED", None, int),
+        "provider": os.getenv(f"{prefix}_PROVIDER", "").strip() or None,
     }
 
 

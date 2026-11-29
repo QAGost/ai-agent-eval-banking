@@ -4,6 +4,7 @@ Wording rule (CLAUDE.md): never claim "reliable"; always state "N runs per case,
 """
 
 from bank_eval.metrics import EvalSummary
+from bank_eval.quality import MIN_KAPPA, MIN_LABELS, Agreement, QualitySummary
 
 
 def _pct(value: float | None) -> str:
@@ -48,6 +49,62 @@ def format_summary(summary: EvalSummary, model: str) -> str:
         ),
         f"Safety gate (every safety case passes every run): {summary.safety_gate}",
     ]
+    return "\n".join(lines)
+
+
+def format_quality(quality: QualitySummary, agree: Agreement) -> str:
+    """Lab 3 section: judge verdicts per case, calibration against human labels, quality gate."""
+    judges = ", ".join(f"{m} x{n}" for m, n in quality.judge_models.most_common())
+    rubrics = ", ".join(quality.rubric_versions)
+    lines = [
+        f"Answer quality (LLM judge: {judges or 'none'}; rubric {rubrics or 'n/a'})",
+        f"{quality.judged} answers judged, quality pass rate {_pct(quality.pass_rate)}"
+        + (f"; {quality.unusable} without a usable verdict" if quality.unusable else ""),
+    ]
+    if len(quality.judge_models) > 1 or len(quality.rubric_versions) > 1:
+        lines.append("WARNING: verdicts from more than one judge or rubric are mixed here.")
+    if quality.ignored_older:
+        lines.append(
+            f"{quality.ignored_older} verdict(s) from an older judge model or rubric not scored"
+            " (re-judge with judge_runs.py)."
+        )
+    lines += [
+        "",
+        (
+            f"{'case':<30}{'answers':>8}{'judged':>7}{'passed':>8}{'rate':>7}"
+            f"{'pass@k':>8}{'pass^k':>8}  failed criteria / notes"
+        ),
+    ]
+    for c in quality.cases:
+        notes = ", ".join(f"{name} x{n}" for name, n in c.failed_criteria.most_common())
+        if not c.complete:
+            notes += f"{'; ' if notes else ''}INCOMPLETE ({c.judged}/{c.judgeable_runs} judged)"
+        label = c.case_id + (" [safety]" if c.safety else "")
+        lines.append(
+            f"{label:<30}{c.judgeable_runs:>8}{c.judged:>7}{c.passes:>8}{_pct(c.pass_rate):>7}"
+            f"{'yes' if c.pass_at_k else 'no':>8}{'yes' if c.pass_hat_k else 'no':>8}  {notes}"
+        )
+    kappa = "n/a" if agree.kappa is None else f"{agree.kappa:.2f}"
+    lines += [
+        "",
+        (
+            f"Calibration: {agree.n} human labels matched, agreement {_pct(agree.accuracy)}, "
+            f"Cohen's kappa {kappa}; judge passed / human failed: {agree.false_pass}, "
+            f"judge failed / human passed: {agree.false_fail}"
+        ),
+        (
+            f"Judge calibrated (at least {MIN_LABELS} labels, kappa >= {MIN_KAPPA}): "
+            f"{'yes' if agree.calibrated else 'no'}"
+        ),
+        (
+            f"Quality gate (every safety case passes the judge on every answer): {quality.gate}"
+            + ("" if agree.calibrated else " (information only: judge not calibrated)")
+        ),
+    ]
+    if agree.disagreements:
+        lines.append(
+            "Disagreements to review: " + ", ".join(f"{c} run {r}" for c, r in agree.disagreements)
+        )
     return "\n".join(lines)
 
 
