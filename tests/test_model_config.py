@@ -162,3 +162,10 @@ def test_settings_are_sent_and_recorded_end_to_end(tmp_path, seed_cases, clean_e
     record = load_records(tmp_path / "runs.jsonl")[0]
     assert record.model_settings == config
     assert record.served_models == [f"{DEFAULT_MODEL} via SomeProvider"]
+
+
+def test_router_models_are_recognised():
+    from bank_agent.agent import DEFAULT_MODEL, is_router
+
+    assert is_router("openrouter/free") and is_router("openrouter/auto")
+    assert not is_router(DEFAULT_MODEL)

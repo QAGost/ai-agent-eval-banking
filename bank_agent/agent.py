@@ -19,6 +19,13 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # request): results are only comparable across runs if the same model answers every time.
 DEFAULT_MODEL = "google/gemma-4-31b-it:free"
 
+
+def is_router(model: str) -> bool:
+    """openrouter/free, openrouter/auto, ...: OpenRouter picks a different model per request, so
+    results cannot be attributed to one model. The eval and judge CLIs refuse these."""
+    return model.startswith("openrouter/")
+
+
 # Sampling defaults, overridable from .env. Moderate temperature on purpose: repeated runs
 # should show the variance a real deployment would have, not hide it behind greedy decoding.
 DEFAULT_TEMPERATURE = 0.3

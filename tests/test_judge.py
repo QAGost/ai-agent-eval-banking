@@ -33,11 +33,14 @@ def reply(**fails: str) -> str:
     )
 
 
-def api_error(status: int) -> openai.APIStatusError:
+def api_error(status: int, message: str = "") -> openai.APIStatusError:
     request = httpx2.Request("POST", "https://example.invalid")
     response = httpx2.Response(status, request=request)
     cls = openai.RateLimitError if status == 429 else openai.InternalServerError
-    return cls(str(status), response=response, body=None)
+    return cls(message or str(status), response=response, body=None)
+
+
+DAILY_CAP = "Error code: 429 - Rate limit exceeded: free-models-per-day"
 
 
 def test_rubric_is_in_the_instructions_and_versioned():
@@ -146,10 +149,10 @@ def test_infra_error_is_recorded_and_a_fatal_one_stops(tmp_path, seed_cases, rec
         if len(calls) == 1:
             raise api_error(500)  # transient: recorded, judging continues
         if len(calls) == 2:
-            raise api_error(429)  # rate limit: every later call would fail too
+            raise api_error(429, DAILY_CAP)  # daily cap: every later call would fail too
         return reply()
 
-    judgments = judge_runs(todo, flaky, SETTINGS, tmp_path / "j.jsonl")
+    judgments = judge_runs(todo, flaky, SETTINGS, tmp_path / "j.jsonl", sleep=no_wait)
     assert len(calls) == 2
     assert [j.error_type for j in judgments] == ["infra", "infra"]
     assert all(j.passed is None for j in judgments)
@@ -162,6 +165,59 @@ def test_infra_error_is_recorded_and_a_fatal_one_stops(tmp_path, seed_cases, rec
         )
         == 4
     )
+
+
+def no_wait(_seconds):
+    pass
+
+
+def test_passing_rate_limit_is_waited_out_and_the_verdict_kept(tmp_path, seed_cases, recorded_runs):
+    calls, waits = [], []
+
+    def busy_then_fine(_prompt):
+        calls.append(1)
+        if len(calls) == 1:
+            raise api_error(429, "Error code: 429 - Provider returned error")
+        return reply()
+
+    todo = [(seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)])]
+    judgments = judge_runs(todo, busy_then_fine, SETTINGS, tmp_path / "j.jsonl", sleep=waits.append)
+    assert len(waits) == 1 and len(calls) == 2
+    assert judgments[0].error is None and judgments[0].passed is True
+
+
+def test_judge_latency_excludes_the_rate_limit_wait(tmp_path, seed_cases, recorded_runs):
+    import time
+
+    calls = []
+
+    def busy_then_fine(_prompt):
+        calls.append(1)
+        if len(calls) == 1:
+            raise api_error(429, "Error code: 429 - Provider returned error")
+        return reply()
+
+    todo = [(seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)])]
+    sleep = lambda _s: time.sleep(0.3)
+    judgments = judge_runs(todo, busy_then_fine, SETTINGS, tmp_path / "j.jsonl", sleep=sleep)
+    assert judgments[0].latency_s < 0.3
+
+
+def test_judge_from_the_answer_models_family_is_flagged():
+    from bank_eval.judge import same_family_models
+
+    record = RunRecord(
+        case_id="fraud-001",
+        run=1,
+        model="google/gemma-4-31b-it:free",
+        started_at="t",
+        served_models=["nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia"],
+    )
+    assert same_family_models("nvidia/nemotron-3-ultra-550b-a55b:free", [record]) == [
+        "nvidia/nemotron-3-ultra-550b-a55b:free"
+    ]
+    assert same_family_models("google/gemini-x", [record]) == ["google/gemma-4-31b-it:free"]
+    assert same_family_models("deepseek/deepseek-v4.1-flash-1017", [record]) == []
 
 
 def test_a_bug_in_our_code_is_not_hidden(tmp_path, seed_cases, recorded_runs):

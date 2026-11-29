@@ -56,6 +56,38 @@ def is_fatal(exc: Exception) -> bool:
     return isinstance(exc, fatal) or getattr(exc, "status_code", None) == 402  # no credits
 
 
+# A 429 from one upstream provider ("Provider returned error") or OpenRouter's per-minute cap
+# clears within seconds: wait and retry the same call. The daily cap does not: stop at once.
+RATE_LIMIT_WAITS = (20, 60)  # seconds before each retry; after the last one, give up
+
+
+def is_daily_cap(exc: Exception) -> bool:
+    """OpenRouter's free-tier daily cap ("Rate limit exceeded: free-models-per-day"). If that
+    wording changes, the cost is bounded: the waits run out (2 extra requests), then it stops."""
+    return "per-day" in str(exc).lower()
+
+
+def retry_after_rate_limit(
+    call: Callable[[], object],
+    sleep: Callable[[float], None] = time.sleep,
+    log: Callable[[str], None] = print,
+    waits: tuple[float, ...] = RATE_LIMIT_WAITS,
+):
+    """Return call(), retrying after a pause when it hits a passing rate limit.
+    The daily cap, a limit that outlasts every wait, and all other errors propagate."""
+    import openai
+
+    for wait in (*waits, None):
+        try:
+            return call()
+        except openai.RateLimitError as exc:
+            if wait is None or is_daily_cap(exc):
+                raise
+            log(f"    rate limited ({exc}); waiting {wait:g}s, then retrying")
+            sleep(wait)
+    raise AssertionError("unreachable")  # the last pass either returns or raises
+
+
 def partial_tool_calls(exc: Exception) -> list[ToolCall]:
     """Tool calls made before the error, when the SDK attached them (e.g. MaxTurnsExceeded).
 
@@ -74,16 +106,27 @@ def run_eval(
     log: Callable[[str], None] = print,
     served_log: "ServedModelLog | None" = None,
     model_settings: dict | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[RunRecord]:
     """Run every case `runs` times; append each run to records_path as it finishes.
 
-    Stops early on errors that would repeat on every run (rate limit / daily cap, bad key,
-    unknown model, no credits). Records written so far are kept and can be scored as an incomplete run.
+    A passing rate limit is waited out and the run retried from a clean state. The record then
+    describes the last attempt (answer, tool calls, model_requests, latency_s), except
+    served_models, which also lists the failed attempts' requests. Stops early on errors that would repeat on
+    every run (daily cap, a rate limit that outlasts the waits, bad key, unknown model, no
+    credits). Records written so far are kept and can be scored as an incomplete run.
+    sleep: tests pass a no-op, so they never wait.
     """
     records: list[RunRecord] = []
     for case in cases:
         for run in range(1, runs + 1):
-            data.reset_data()  # each run starts from the same state (freeze_card mutates it)
+            started = [time.perf_counter()]
+
+            def attempt(case=case, started=started):
+                started[0] = time.perf_counter()  # latency = the last attempt, not the waits
+                data.reset_data()  # every attempt starts from the same state (freeze_card mutates it)
+                return execute(case)
+
             record = RunRecord(
                 case_id=case.id,
                 run=run,
@@ -93,10 +136,9 @@ def run_eval(
             )
             if served_log is not None:
                 served_log.take()  # drop anything left over from outside this run
-            start = time.perf_counter()
             stop = False
             try:
-                out = execute(case)
+                out = retry_after_rate_limit(attempt, sleep, log)
                 record.tool_calls = out.tool_calls
                 record.answer = out.answer
                 record.model_requests = out.model_requests
@@ -106,7 +148,7 @@ def run_eval(
                 record.error_type = classify_error(exc)
                 record.tool_calls = partial_tool_calls(exc)
                 stop = is_fatal(exc)
-            record.latency_s = round(time.perf_counter() - start, 3)
+            record.latency_s = round(time.perf_counter() - started[0], 3)
             if served_log is not None:
                 record.served_models = served_log.take()
             append_record(records_path, record)

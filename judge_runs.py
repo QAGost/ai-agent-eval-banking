@@ -16,8 +16,15 @@ import json
 import sys
 from pathlib import Path
 
+from bank_agent.agent import is_router
 from bank_eval.cases import load_cases
-from bank_eval.judge import judge_config_from_env, judge_runs, load_judgments, pending_runs
+from bank_eval.judge import (
+    judge_config_from_env,
+    judge_runs,
+    load_judgments,
+    pending_runs,
+    same_family_models,
+)
 from bank_eval.quality import quality_from_folder, quality_gate_blocks
 from bank_eval.recorder import load_records
 from bank_eval.report import format_quality
@@ -38,6 +45,17 @@ def main() -> int:
     out_path = folder / "judgments.jsonl"
     config = judge_config_from_env()
 
+    if is_router(config["model"]):
+        print(f"JUDGE_MODEL={config['model']} is a router; pin one judge model in .env.")
+        return 2
+    same_family = same_family_models(config["model"], records)
+    if same_family:
+        print(
+            f"The judge {config['model']} is from the same family as models that produced these "
+            f"answers: {same_family}. A judge tends to favour its own family; pick a JUDGE_MODEL "
+            "from another vendor."
+        )
+        return 2
     if args.case:
         unknown = set(args.case) - {c.id for c in cases}
         if unknown:
