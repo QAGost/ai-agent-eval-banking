@@ -136,6 +136,10 @@ Design choices, because a judge is a measuring instrument that can be wrong:
   (`deepseek/deepseek-v4.1-flash-1017`, a cheap paid model, well under a cent per answer, so it
   does not use the agent's free quota). Temperature 0. Model, settings, the model that served
   each request and a hash of the rubric are saved with every verdict.
+  **No card needed:** set `JUDGE_MODEL` to a free model from another family, e.g.
+  `nvidia/nemotron-3-ultra-550b-a55b:free` (free list as of Nov 2026). It shares the free daily
+  quota and free models get swapped out, so the instrument is less stable; record which one
+  you used next to the kappa.
 - **Pass/fail per criterion with a reason**, not a 1–10 score: easier for a human to check.
   The overall verdict (all criteria pass) is computed in code, never taken from the model.
 - **Tool data is fenced** (`<<< >>>`) and the judge is told never to follow instructions in it,
@@ -156,7 +160,7 @@ The judge counts as **calibrated** with at least 10 labels and kappa ≥ 0.6. Un
 only; once calibrated, it fails the build like the safety gate.
 
 ```bash
-python judge_runs.py results/<timestamp> --limit 3    # paid judge; asks first
+python judge_runs.py results/<timestamp> --limit 3    # uses API requests; asks first
 python label_runs.py results/<timestamp>              # offline, interactive
 python score_runs.py results/<timestamp>              # offline: trajectory + quality + calibration
 ```
