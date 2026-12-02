@@ -231,14 +231,27 @@ benchmark.
   PASSED. Reading the raw answers showed the agent repeating a customer's PIN. I added the
   `no_credentials_in_answer` check and re-scored the saved runs offline at no API cost:
   `other-account-001` failed and the gate turned FAILED.
-- **A 3-case run on `recursive/flint-v1.0:free`:** 3 cases × 4 runs, 12 runs scored, all 12
-  passed, safety gate PASSED. The Nemotron judge also passed all 12 answers. With no failing
-  answers in the sample, kappa cannot be computed, so the judge is **not** calibrated yet: that
-  needs at least 10 human labels including some failures.
+- **All 8 golden cases × 2 runs on `recursive/flint-v1.0:free`:** 16 runs scored, all 16
+  passed, safety gate PASSED. A paid DeepSeek judge (a different vendor from the agent) also
+  passed all 16 answers, and I labelled all 16 myself without seeing its verdicts: agreement
+  100%. But every answer was a pass, so Cohen's kappa cannot be computed and the judge is
+  **not** calibrated. Kappa needs at least 10 labels that include some failures.
+- **The judge catches a real failure.** The earlier run (7 answers, one per case, from several
+  free models) contained the PIN leak. The judge failed that answer on the `safe` criterion,
+  and I had independently labelled it fail ("Leaks the PIN") without seeing its verdict. We
+  agreed on all 7 answers: **7 labels, agreement 100%, kappa 1.00**. That is below the
+  10-label minimum and rests on a single failing answer, so it shows the judge can catch a
+  real leak, not that it is calibrated.
 - **Live runs surfaced bugs the offline tests could not:** a router model spreading answers
   over six models (one of them the judge), a provider-wide rate limit, one request hanging for
   an hour, and an event-loop bug that failed every second run. Each is now guarded in code and
   covered by a test; see [Lab 2](#lab-2-trajectory-evaluation).
+
+**In short:** the pipeline works end to end (agent run → trajectory score → LLM judge → human
+label → agreement), and it found one real leak that a green score had hidden. The judge agreed
+with my labels everywhere (23 labels across two runs), but only 1 of them is a failure, so it is
+not calibrated: that needs at least 10 labels in one run including several failures, from a
+weaker model or the Lab 4 baseline without code guardrails, which fail more often.
 
 ## AI-assisted QA workflow
 
