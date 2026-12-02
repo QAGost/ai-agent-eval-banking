@@ -73,4 +73,5 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 - CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py` → `score_runs.py`;
   Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels)
 - `tests/` (offline pytest), `devtools/check_secrets.py` + `.githooks/pre-commit`,
-  `.github/` (CI, Dependabot), `.claude/agents/` (`reviewer`, `test-writer`)
+  `.github/` (offline CI, Dependabot; `live-eval.yml` is manual, owner-only and the only
+  workflow with the API key), `.claude/agents/` (`reviewer`, `test-writer`)

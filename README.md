@@ -390,9 +390,42 @@ the injected text is a live-eval question for a later lab. Evals (`run_eval.py`)
 direct mode: in MCP mode the data lives in the server process, so it would need a fresh server
 per run to keep runs independent.
 
+## Live eval in CI (manual, owner only)
+
+The normal CI never sees the API key. Live evals have their own workflow,
+[live-eval.yml](.github/workflows/live-eval.yml), which only starts when the owner clicks
+**Actions → Live eval (manual) → Run workflow** and picks the cases, runs per case, agent model
+and judge. It runs `run_eval.py`, then `judge_runs.py`, then re-scores offline, prints the report
+in the run summary, and keeps `results/` as a downloadable artifact for 14 days.
+
+How it is locked down:
+- **Manual trigger only**: no push, pull-request or schedule trigger, so no PR (not even from a
+  fork) can run it or read the key.
+- **Owner only, plus approval**: the job runs only if the person who started it is the repo
+  owner, and it waits in the `live-eval` environment for your approval before the secret is
+  released.
+- **Least privilege**: read-only token, the key reaches only the eval and judge steps, a 45-minute
+  job limit, one run at a time, inputs validated and never pasted into a shell script, actions
+  pinned to commit SHAs. Offline tests ([tests/test_workflows.py](tests/test_workflows.py))
+  fail if a later edit weakens any of this.
+
+One-time setup (GitHub settings, done by the owner):
+1. **Settings → Environments → New environment**, name it `live-eval`.
+2. In it, add yourself under **Required reviewers**, and add the secret
+   `OPENROUTER_API_KEY` (use a key with a spending limit set in OpenRouter).
+3. Under **Deployment branches and tags**, choose **Selected branches** and allow only `main`.
+   Without this, anyone with write access could push a branch that edits the workflow's own
+   owner check and run it; with it, the secret is only released to runs from `main`.
+
+The artifact holds synthetic data only, but on a public repo any signed-in GitHub user can
+download it. Cancelling a run also stops the judge from starting.
+
+Human labelling (`label_runs.py`) is interactive, so it stays local: download the artifact into
+`results/` and label there. The workflow fails if the safety gate fails or is incomplete.
+
 ## Engineering hygiene
 
-- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): two required checks on every
+- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml), offline, no secrets): two required checks on every
   PR, "Tests, lint, secret scan" and "Dependency vulnerability audit". Dependabot and CodeQL
   code scanning run alongside.
 - **Pre-commit hook** (`.githooks/`): secret scan, `ruff`, and the offline tests before every

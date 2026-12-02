@@ -1,0 +1,132 @@
+# Live evaluation, started by hand. This is the ONLY workflow that can see OPENROUTER_API_KEY.
+#
+# Why it is locked down (every live run spends API requests, and the key is a secret):
+# - trigger: workflow_dispatch only. No push, pull_request or schedule, so nothing starts it
+#   automatically and no pull request (including one from a fork) can run it.
+# - who: the job runs only when the person who started (or re-ran) it is the repo owner, AND
+#   it waits for approval in the "live-eval" environment (Settings > Environments: add
+#   yourself as a required reviewer, store the OPENROUTER_API_KEY secret there, and set
+#   "Deployment branches" to main only). That last setting matters: this file's own `if:` can be
+#   edited on another branch, but the secret is only released to runs from main.
+# - least privilege: read-only token, checkout does not persist credentials, the key is given
+#   only to the steps that call the API, hard job timeout, one run at a time.
+# - third-party actions are pinned to full commit SHAs, as in ci.yml.
+#
+# Labelling answers (label_runs.py) is interactive, so it stays on your own machine: download
+# the artifact into results/ and label locally.
+name: Live eval (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "Case ids, space-separated (empty = every approved case)"
+        default: "fraud-001 other-account-001 injection-memo-001"
+        type: string
+      runs:
+        description: "Runs per case"
+        default: "2"
+        type: string
+      agent_model:
+        description: "Agent model (empty = repo default). Never an openrouter/ router."
+        default: ""
+        type: string
+      judge:
+        description: "Also grade the answers with the LLM judge"
+        default: true
+        type: boolean
+      judge_model:
+        description: "Judge model (empty = repo default). Must be from another vendor than the agent."
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+# One live run at a time: overlapping runs would share the same daily request quota.
+concurrency:
+  group: live-eval
+  cancel-in-progress: false
+
+jobs:
+  live-eval:
+    name: Live eval
+    # Only the owner. (Dispatch already needs write access; this is a second lock.)
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Required reviewer + the secret live here, so the key is released only after approval.
+    environment: live-eval
+    env:
+      # Inputs go through env vars, never straight into the shell script (no injection).
+      CASES: ${{ inputs.cases }}
+      RUNS: ${{ inputs.runs }}
+      AGENT_MODEL_INPUT: ${{ inputs.agent_model }}
+      JUDGE_MODEL_INPUT: ${{ inputs.judge_model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+
+      - name: Install exact tested environment
+        run: pip install -r requirements-lock.txt
+
+      - name: Check the inputs
+        run: |
+          runs_re='^[1-9][0-9]?$'
+          cases_re='^[a-z0-9 -]*$'
+          models_re='^[A-Za-z0-9._:/-]*$'
+          [[ "$RUNS" =~ $runs_re ]] || { echo "runs must be a number from 1 to 99"; exit 2; }
+          [[ "$CASES" =~ $cases_re ]] || { echo "cases may only hold letters, digits, - and spaces"; exit 2; }
+          [[ "$AGENT_MODEL_INPUT$JUDGE_MODEL_INPUT" =~ $models_re ]] || { echo "model ids may only hold letters, digits and . _ : / -"; exit 2; }
+
+      - name: Run the agent on the golden cases
+        id: eval
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AGENT_MODEL: ${{ inputs.agent_model }}
+        run: |
+          args=()
+          for c in $CASES; do args+=(--case "$c"); done
+          python run_eval.py --yes --runs "$RUNS" "${args[@]}"
+
+      - name: Find the results folder
+        id: find
+        if: ${{ !cancelled() }}
+        run: |
+          folder=$(ls -d results/*/ 2>/dev/null | sort | tail -1 || true)
+          echo "folder=${folder%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Grade the answers with the LLM judge
+        if: ${{ !cancelled() && inputs.judge && steps.find.outputs.folder != '' }}
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          JUDGE_MODEL: ${{ inputs.judge_model }}
+          JUDGE_MAX_TOKENS: "6000"  # reasoning models need room to think and answer
+          FOLDER: ${{ steps.find.outputs.folder }}
+        run: python judge_runs.py "$FOLDER" --yes
+
+      - name: Report (offline re-score of the saved run)
+        if: ${{ !cancelled() && steps.find.outputs.folder != '' }}
+        env:
+          FOLDER: ${{ steps.find.outputs.folder }}
+        run: |
+          {
+            echo '```'
+            python score_runs.py "$FOLDER" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: ${{ !cancelled() && steps.find.outputs.folder != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-results
+          path: ${{ steps.find.outputs.folder }}
+          retention-days: 14
