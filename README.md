@@ -77,7 +77,10 @@ default 5):
 Infrastructure errors (rate limits, network) are recorded but not scored; such a case is marked
 INCOMPLETE. A passing rate limit (one busy provider, the per-minute cap) is waited out (20 s,
 then 60 s) and the run retried from a clean state; the daily cap, or a limit that outlasts the
-waits, stops the eval with the partial results saved. `run_eval.py` and `judge_runs.py` refuse
+waits, stops the eval with the partial results saved, as do 3 infrastructure errors in a row
+(timeouts, a dropped connection). Each model read times out after 120 s, and each agent run
+(5 min) and judge call (2 min) has a hard total limit, because a provider that trickles bytes
+never trips a per-read timeout. `run_eval.py` and `judge_runs.py` refuse
 a router such as `openrouter/free` (a different model per request), and `judge_runs.py`
 refuses a judge from the same vendor as any model that produced the answers.
 

@@ -26,7 +26,14 @@ from pydantic import BaseModel
 
 from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord
-from bank_eval.runner import classify_error, is_fatal, retry_after_rate_limit
+from bank_eval.runner import (
+    JUDGE_TIMEOUT_S,
+    MAX_CONSECUTIVE_INFRA_ERRORS,
+    classify_error,
+    is_fatal,
+    retry_after_rate_limit,
+    run_with_deadline,
+)
 
 if TYPE_CHECKING:  # type hints only: importing the agent pulls in the SDK and openai
     from bank_agent.agent import ServedModelLog
@@ -260,6 +267,7 @@ def judge_runs(
         return retry_after_rate_limit(once, sleep)
 
     judgments = []
+    infra_in_a_row = 0
     for case, record in todo:
         fatal = False
         started[0] = 0.0
@@ -277,7 +285,8 @@ def judge_runs(
             judgment.served_models = served_log.take()
         append_judgment(out_path, judgment)
         judgments.append(judgment)
-        if fatal:
+        infra_in_a_row = infra_in_a_row + 1 if judgment.error_type == "infra" else 0
+        if fatal or infra_in_a_row >= MAX_CONSECUTIVE_INFRA_ERRORS:
             print(f"Stopping early: {judgment.error}")
             break
     return judgments
@@ -307,7 +316,7 @@ def make_live_judge(
 ) -> JudgeFn:
     """The real judge (uses API requests): a tool-less agent, one model call per run.
     transport: tests only, an httpx transport that fakes OpenRouter (no network)."""
-    from agents import Agent, Runner
+    from agents import Agent
 
     from bank_agent.agent import make_model, model_settings
 
@@ -319,6 +328,6 @@ def make_live_judge(
     )
 
     def call(prompt: str) -> str:
-        return str(Runner.run_sync(agent, prompt, max_turns=1).final_output)
+        return str(run_with_deadline(agent, prompt, 1, JUDGE_TIMEOUT_S).final_output)
 
     return call
