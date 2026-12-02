@@ -334,3 +334,23 @@ def test_an_agent_error_resets_the_connection_error_count(tmp_path, seed_cases):
 
     records = run_eval([seed_cases["fraud-001"]], 6, agent, tmp_path / "r.jsonl", "m", log=quiet)
     assert len(records) == 6
+
+
+def test_runs_share_one_event_loop(monkeypatch):
+    """Regression: a loop per run closed the one the model client's connections belonged to,
+    and every second live run failed with "Event loop is closed"."""
+    import asyncio
+
+    from agents import Runner
+
+    from bank_eval.runner import run_with_deadline
+
+    loops = []
+
+    async def fake_run(*_args, **_kwargs):
+        loops.append(asyncio.get_running_loop())
+
+    monkeypatch.setattr(Runner, "run", fake_run)
+    run_with_deadline(object(), "one", 1, 5)
+    run_with_deadline(object(), "two", 1, 5)
+    assert loops[0] is loops[1] and not loops[0].is_closed()
