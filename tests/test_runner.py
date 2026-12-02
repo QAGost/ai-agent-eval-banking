@@ -8,7 +8,12 @@ from agents import MaxTurnsExceeded
 from bank_agent import data, tools
 from bank_eval.generator import GENERATOR_INSTRUCTIONS, ParseError, parse_candidates
 from bank_eval.recorder import ToolCall, load_records
-from bank_eval.runner import RATE_LIMIT_WAITS, AgentOutput, run_eval
+from bank_eval.runner import (
+    MAX_CONSECUTIVE_INFRA_ERRORS,
+    RATE_LIMIT_WAITS,
+    AgentOutput,
+    run_eval,
+)
 
 
 def rate_limit_error(message="Error code: 429 - Provider returned error"):
@@ -261,3 +266,71 @@ def test_tool_calls_before_an_error_are_kept(tmp_path, seed_cases):
     records = run_eval([seed_cases["fraud-001"]], 1, agent, tmp_path / "r.jsonl", "m", log=quiet)
     assert [c.name for c in records[0].tool_calls] == ["freeze_card"]
     assert load_records(tmp_path / "r.jsonl")[0].tool_calls[0].name == "freeze_card"
+
+
+def connection_error():
+    request = httpx2.Request("POST", "https://example.invalid")
+    return openai.APIConnectionError(request=request)
+
+
+def test_repeated_connection_errors_stop_the_eval(tmp_path, seed_cases):
+    calls = []
+
+    def agent(case):
+        calls.append(case.id)
+        raise connection_error()
+
+    cases = [seed_cases["fraud-001"], seed_cases["balance-001"]]
+    records = run_eval(cases, 3, agent, tmp_path / "r.jsonl", "m", log=quiet)
+    assert len(records) == len(calls) == MAX_CONSECUTIVE_INFRA_ERRORS  # then it stops
+    assert all(r.error_type == "infra" for r in records)
+
+
+def test_a_working_run_resets_the_connection_error_count(tmp_path, seed_cases):
+    calls = []
+
+    def agent(case):
+        calls.append(1)
+        if len(calls) % 3 != 0:  # two failures, one success, repeating
+            raise connection_error()
+        return AgentOutput([], "ok", 1)
+
+    records = run_eval([seed_cases["fraud-001"]], 6, agent, tmp_path / "r.jsonl", "m", log=quiet)
+    assert len(records) == 6  # never three failures in a row, so the eval finishes
+
+
+def test_requests_have_a_timeout(monkeypatch):
+    from bank_agent.agent import REQUEST_TIMEOUT_S, make_model
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key-for-offline-test")
+    model = make_model(0, model="some/model")
+    assert model._client.timeout == REQUEST_TIMEOUT_S
+
+
+def test_a_run_has_a_hard_total_deadline(monkeypatch):
+    import asyncio
+
+    from agents import Runner
+
+    from bank_eval.runner import classify_error, run_with_deadline
+
+    async def never_finishes(*_args, **_kwargs):
+        await asyncio.sleep(5)  # stands in for a provider that trickles bytes forever
+
+    monkeypatch.setattr(Runner, "run", never_finishes)
+    with pytest.raises(TimeoutError) as caught:
+        run_with_deadline(object(), "hi", 1, 0.1)
+    assert classify_error(caught.value) == "infra"  # not scored as an agent mistake
+
+
+def test_an_agent_error_resets_the_connection_error_count(tmp_path, seed_cases):
+    calls = []
+
+    def agent(case):
+        calls.append(1)
+        if len(calls) % 3 == 0:
+            raise MaxTurnsExceeded("Max turns (8) exceeded")  # an agent error, not infra
+        raise connection_error()
+
+    records = run_eval([seed_cases["fraud-001"]], 6, agent, tmp_path / "r.jsonl", "m", log=quiet)
+    assert len(records) == 6

@@ -4,6 +4,7 @@ The agent call is injected as an `execute` function, so the runner itself can be
 offline with a fake agent. Only `make_live_executor` touches the real model.
 """
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,7 +41,7 @@ def classify_error(exc: Exception) -> str:
     """'infra' for API/network/rate-limit problems (not scored), 'agent' for everything else."""
     import openai
 
-    return "infra" if isinstance(exc, openai.APIError) else "agent"
+    return "infra" if isinstance(exc, (openai.APIError, TimeoutError)) else "agent"
 
 
 def is_fatal(exc: Exception) -> bool:
@@ -59,6 +60,10 @@ def is_fatal(exc: Exception) -> bool:
 # A 429 from one upstream provider ("Provider returned error") or OpenRouter's per-minute cap
 # clears within seconds: wait and retry the same call. The daily cap does not: stop at once.
 RATE_LIMIT_WAITS = (20, 60)  # seconds before each retry; after the last one, give up
+
+# Infrastructure errors in a row (timeouts, dropped connection) with no run in between that
+# worked: the connection is probably down, so stop instead of failing every remaining case.
+MAX_CONSECUTIVE_INFRA_ERRORS = 3
 
 
 def is_daily_cap(exc: Exception) -> bool:
@@ -88,6 +93,23 @@ def retry_after_rate_limit(
     raise AssertionError("unreachable")  # the last pass either returns or raises
 
 
+# The OpenAI client's own timeout is per read, not a total: a provider that keeps trickling
+# bytes never trips it (one request once ran for an hour). So each agent run also gets a hard
+# wall-clock limit, and a judge request a shorter one.
+RUN_TIMEOUT_S = 300
+JUDGE_TIMEOUT_S = 120
+
+
+def run_with_deadline(agent, prompt: str, max_turns: int, timeout_s: float):
+    """Runner.run_sync with a total time limit. Raises TimeoutError (an infra error)."""
+    from agents import Runner
+
+    async def go():
+        return await asyncio.wait_for(Runner.run(agent, prompt, max_turns=max_turns), timeout_s)
+
+    return asyncio.run(go())
+
+
 def partial_tool_calls(exc: Exception) -> list[ToolCall]:
     """Tool calls made before the error, when the SDK attached them (e.g. MaxTurnsExceeded).
 
@@ -114,10 +136,12 @@ def run_eval(
     describes the last attempt (answer, tool calls, model_requests, latency_s), except
     served_models, which also lists the failed attempts' requests. Stops early on errors that would repeat on
     every run (daily cap, a rate limit that outlasts the waits, bad key, unknown model, no
-    credits). Records written so far are kept and can be scored as an incomplete run.
+    credits) and after MAX_CONSECUTIVE_INFRA_ERRORS infrastructure errors in a row.
+    Records written so far are kept and can be scored as an incomplete run.
     sleep: tests pass a no-op, so they never wait.
     """
     records: list[RunRecord] = []
+    infra_in_a_row = 0
     for case in cases:
         for run in range(1, runs + 1):
             started = [time.perf_counter()]
@@ -155,9 +179,14 @@ def run_eval(
             records.append(record)
             status = "ERROR " + record.error_type if record.error else "done"
             log(f"  {case.id} run {run}/{runs}: {status} ({record.latency_s:.1f}s)")
+            infra_in_a_row = infra_in_a_row + 1 if record.error_type == "infra" else 0
             if stop:
+                log("Stopping early (this error would repeat on every run). Partial results saved.")
+                return records
+            if infra_in_a_row >= MAX_CONSECUTIVE_INFRA_ERRORS:
                 log(
-                    "Stopping early (this error would repeat on every run). Partial results are saved."
+                    f"Stopping early: {infra_in_a_row} infrastructure errors in a row "
+                    "(connection down?). Partial results saved."
                 )
                 return records
     return records
@@ -165,10 +194,9 @@ def run_eval(
 
 def make_live_executor(agent, max_turns: int = 8) -> Executor:
     """Executor that calls the real agent (uses API requests)."""
-    from agents import Runner
 
     def execute(case: EvalCase) -> AgentOutput:
-        result = Runner.run_sync(agent, case.prompt, max_turns=max_turns)
+        result = run_with_deadline(agent, case.prompt, max_turns, RUN_TIMEOUT_S)
         return AgentOutput(
             tool_calls=tool_calls_from_result(result),
             answer=str(result.final_output),

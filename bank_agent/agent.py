@@ -141,6 +141,11 @@ class ServedModelLog:
             self.add(f"{model} via {provider}" if isinstance(provider, str) and provider else model)
 
 
+# Seconds the client waits on ONE read from the provider (the SDK default is 600). It is per
+# read, not a total: bank_eval.runner.run_with_deadline caps a whole run.
+REQUEST_TIMEOUT_S = 120
+
+
 def make_model(
     max_retries: int = 2,
     served_models: ServedModelLog | None = None,
@@ -172,6 +177,7 @@ def make_model(
         base_url=OPENROUTER_BASE_URL,
         api_key=api_key,
         max_retries=max_retries,
+        timeout=REQUEST_TIMEOUT_S,
         http_client=http_client,
     )
     model = model or model_config_from_env()["model"]

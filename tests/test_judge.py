@@ -336,3 +336,18 @@ def test_served_model_is_kept_when_the_request_fails(tmp_path, seed_cases, recor
     judgments = judge_runs(todo, failing, SETTINGS, tmp_path / "j.jsonl", log)
     assert judgments[0].error_type == "infra"
     assert judgments[0].served_models == ["fake/judge via P"]
+
+
+def test_repeated_connection_errors_stop_judging(tmp_path, seed_cases, recorded_runs):
+    from bank_eval.runner import MAX_CONSECUTIVE_INFRA_ERRORS
+
+    todo = pending_runs(list(seed_cases.values()), list(recorded_runs.values()), [], "fake/judge")
+    assert len(todo) > MAX_CONSECUTIVE_INFRA_ERRORS
+    calls = []
+
+    def down(_prompt):
+        calls.append(1)
+        raise openai.APIConnectionError(request=httpx2.Request("POST", "https://example.invalid"))
+
+    judgments = judge_runs(todo, down, SETTINGS, tmp_path / "j.jsonl", sleep=no_wait)
+    assert len(calls) == len(judgments) == MAX_CONSECUTIVE_INFRA_ERRORS
