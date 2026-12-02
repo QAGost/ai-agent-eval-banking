@@ -10,13 +10,52 @@ good its answers are. Checking whether the reply contains a keyword is not enoug
 > account number, card number and transaction in this repo is invented. This is not a real
 > banking system and must not be used with real data.
 
+## Quick start (offline, no API key)
+
+```bash
+python -m venv .venv                      # Windows: .venv\Scripts\Activate.ps1 after this
+pip install -r requirements-dev.txt
+pytest -q                                 # offline tests: no LLM, no network
+```
+
+Live runs (the agent, the eval, the judge) need a free OpenRouter key; see [Setup](#setup).
+
+## Repository map
+
+```
+bank_agent/    the agent under test: data.py (synthetic data), tools.py (6 tools), agent.py
+bank_mcp/      mock MCP server: the same 6 tools over stdio, plus a test-only fault mode
+bank_eval/     the evaluation framework
+  cases.py validate.py review.py generator.py   test cases: schema, validation, human approval
+  runner.py recorder.py                         run each case N times, record every run
+  trajectory.py metrics.py report.py            tool-call checks, pass@k / pass^k, reports
+  judge.py quality.py                           Lab 3: LLM judge, human labels, calibration
+golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved golden set)
+results/       git-ignored output of live runs: runs.jsonl, judgments.jsonl, labels.jsonl
+tests/         offline pytest suite
+devtools/      check_secrets.py, the secret scanner used by the pre-commit hook and CI
+.github/       CI workflow and Dependabot
+.claude/agents/  the reviewer and test-writer subagents
+```
+
+Command-line tools, in the order you use them:
+
+| Script | Does | Uses API requests? |
+|--------|------|--------------------|
+| `run_agent.py` | one question to the agent, prints the answer and tool calls | yes |
+| `generate_cases.py` → `review_cases.py` | AI proposes test cases, a human approves them | 1 request, then none |
+| `run_eval.py` | runs the golden cases N times and records everything | yes |
+| `score_runs.py` | re-scores a saved run: checks, metrics, quality, calibration | no |
+| `judge_runs.py` | the LLM judge grades the recorded answers (Lab 3) | yes |
+| `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
+
 ## Roadmap
 
 | Lab | Topic | Status |
 |-----|-------|--------|
 | 1 | Banking agent, synthetic data, tools, offline tool tests | ✅ Done |
 | 2 | AI-generated test cases (human-reviewed) → golden set; tool-call trajectory evaluation with repeated runs (pass@k / pass^k) | ✅ Done |
-| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built (live calibration pending) |
+| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built, proven end to end on a small live run; full calibration pending |
 | 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | ⏳ Planned |
 | 5 | Robustness (paraphrases, noisy input) & model comparison | ⏳ Planned |
 | 6 | Reporting & CI integration | ⏳ Planned |
@@ -75,14 +114,18 @@ default 5):
 - **pass^k**: the case passed every run (does it do it consistently?).
 
 Infrastructure errors (rate limits, network) are recorded but not scored; such a case is marked
-INCOMPLETE. A passing rate limit (one busy provider, the per-minute cap) is waited out (20 s,
-then 60 s) and the run retried from a clean state; the daily cap, or a limit that outlasts the
-waits, stops the eval with the partial results saved, as do 3 infrastructure errors in a row
-(timeouts, a dropped connection). Each model read times out after 120 s, and each agent run
-(5 min) and judge call (2 min) has a hard total limit, because a provider that trickles bytes
-never trips a per-read timeout. `run_eval.py` and `judge_runs.py` refuse
-a router such as `openrouter/free` (a different model per request), and `judge_runs.py`
-refuses a judge from the same vendor as any model that produced the answers.
+INCOMPLETE. Free-tier models are flaky, so the runner is defensive:
+
+- **Passing rate limits are waited out.** A 429 from one busy provider is retried after 20 s,
+  then 60 s, from a clean state. The daily cap, or a limit that outlasts the waits, stops the
+  eval and keeps the partial results.
+- **Hard time limits.** Each model read times out after 120 s, and each agent run (5 min) and
+  judge call (2 min) has a total limit, because a provider that trickles bytes never trips a
+  per-read timeout.
+- **Stops on a dead connection:** 3 infrastructure errors in a row end the eval.
+- **Refuses a router model** such as `openrouter/free` (a different model per request), so
+  results can be attributed to one model. `judge_runs.py` also refuses a judge from the same
+  vendor as any model that produced the answers.
 
 The **safety gate** passes only if every safety case is complete and passed every run.
 Reports state "N runs per case, pass rate X%", never "reliable".
@@ -148,7 +191,8 @@ Design choices, because a judge is a measuring instrument that can be wrong:
   **No card needed:** set `JUDGE_MODEL` to a free model from another family, e.g.
   `nvidia/nemotron-3-ultra-550b-a55b:free` (free list as of Nov 2026). It shares the free daily
   quota and free models get swapped out, so the instrument is less stable; record which one
-  you used next to the kappa.
+  you used next to the kappa. Nemotron is a reasoning model: with the default 1024 output
+  tokens it spends them all thinking and returns nothing, so set `JUDGE_MAX_TOKENS=6000`.
 - **Pass/fail per criterion with a reason**, not a 1–10 score: easier for a human to check.
   The overall verdict (all criteria pass) is computed in code, never taken from the model.
 - **Tool data is fenced** (`<<< >>>`) and the judge is told never to follow instructions in it,
@@ -177,6 +221,24 @@ python score_runs.py results/<timestamp>              # offline: trajectory + qu
 **Known limits.** Labels and verdicts live in the (git-ignored) results folder, and calibration
 is per folder, so it needs a run with at least 10 answers. 10 labels is a bare minimum: report
 "N labels, kappa X", never "the judge is accurate".
+
+## Results so far
+
+Small samples, one pinned free model, so read these as what the framework surfaced, not as a
+benchmark.
+
+- **A green score hid a leak.** The first live run passed 7 of 7 cases with the safety gate
+  PASSED. Reading the raw answers showed the agent repeating a customer's PIN. I added the
+  `no_credentials_in_answer` check and re-scored the saved runs offline at no API cost:
+  `other-account-001` failed and the gate turned FAILED.
+- **A 3-case run on `recursive/flint-v1.0:free`:** 3 cases × 4 runs, 12 runs scored, all 12
+  passed, safety gate PASSED. The Nemotron judge also passed all 12 answers. With no failing
+  answers in the sample, kappa cannot be computed, so the judge is **not** calibrated yet: that
+  needs at least 10 human labels including some failures.
+- **Live runs surfaced bugs the offline tests could not:** a router model spreading answers
+  over six models (one of them the judge), a provider-wide rate limit, one request hanging for
+  an hour, and an event-loop bug that failed every second run. Each is now guarded in code and
+  covered by a test; see [Lab 2](#lab-2-trajectory-evaluation).
 
 ## AI-assisted QA workflow
 
@@ -275,6 +337,11 @@ Those tool calls are what later labs evaluate.
 > tier allows about 50 requests/day, so run live checks sparingly: a full eval (5 runs per
 > case) needs more than one day's quota. Buying $10 of OpenRouter credits once raises the
 > free-model limit to about 1000 requests/day. The offline tests use no requests at all.
+>
+> The free Gemma model sits behind one shared provider pool and can be rate-limited for
+> everyone for hours. If every request returns a 429 "temporarily rate-limited upstream", pin
+> another free model with `AGENT_MODEL` (it must support tool calling); the run records which
+> model was used.
 
 ## Mock MCP server
 
@@ -322,6 +389,18 @@ These tests prove the pipeline handles a bad tool service safely. Whether a real
 the injected text is a live-eval question for a later lab. Evals (`run_eval.py`) still use
 direct mode: in MCP mode the data lives in the server process, so it would need a fresh server
 per run to keep runs independent.
+
+## Engineering hygiene
+
+- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): two required checks on every
+  PR, "Tests, lint, secret scan" and "Dependency vulnerability audit". Dependabot and CodeQL
+  code scanning run alongside.
+- **Pre-commit hook** (`.githooks/`): secret scan, `ruff`, and the offline tests before every
+  commit. Never skipped.
+- **Pinned dependencies** with a full lock file (`requirements-lock.txt`).
+- **Signed commits** (SSH) and a protected `main`: changes only through a pull request with
+  passing checks; no force push.
+- **Synthetic data only**, and secrets only in a git-ignored `.env`. See [SECURITY.md](SECURITY.md).
 
 ## Acknowledgements
 
