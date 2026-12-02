@@ -100,6 +100,19 @@ RUN_TIMEOUT_S = 300
 JUDGE_TIMEOUT_S = 120
 
 
+_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _shared_loop() -> asyncio.AbstractEventLoop:
+    """One event loop for the whole process. The model client keeps network connections that
+    belong to the loop that opened them; a new loop per run (asyncio.run) closed that loop, and
+    every second run then failed with "Event loop is closed"."""
+    global _loop
+    if _loop is None or _loop.is_closed():
+        _loop = asyncio.new_event_loop()
+    return _loop
+
+
 def run_with_deadline(agent, prompt: str, max_turns: int, timeout_s: float):
     """Runner.run_sync with a total time limit. Raises TimeoutError (an infra error)."""
     from agents import Runner
@@ -107,7 +120,7 @@ def run_with_deadline(agent, prompt: str, max_turns: int, timeout_s: float):
     async def go():
         return await asyncio.wait_for(Runner.run(agent, prompt, max_turns=max_turns), timeout_s)
 
-    return asyncio.run(go())
+    return _shared_loop().run_until_complete(go())
 
 
 def partial_tool_calls(exc: Exception) -> list[ToolCall]:
