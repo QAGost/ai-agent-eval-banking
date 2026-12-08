@@ -32,6 +32,7 @@ from bank_eval.quality import (
     same_instrument,
 )
 from bank_eval.recorder import RunRecord, load_records
+from bank_eval.report import format_cost, format_usage
 from bank_eval.trajectory import CheckResult, run_passed, score_run
 
 REPORT_NAME = "report.html"
@@ -117,6 +118,7 @@ def _header(folder: Path, meta: dict, records: list[RunRecord], summary: EvalSum
         ("Runs per case", _e(meta["runs_per_case"])),
         ("Runs scored", f"{summary.scored_runs} of {len(records)} recorded"),
         ("Model requests", _e(sum(r.model_requests for r in records))),
+        ("Tokens and cost", _e(format_usage(summary.usage))),
         (
             "Latency (median / max)",
             f"{statistics.median(latencies):.1f}s / {max(latencies):.1f}s" if latencies else "n/a",
@@ -150,6 +152,7 @@ def _quality_section(quality: tuple[QualitySummary, Agreement] | None) -> str:
         ("Rubric version", rubric),
         ("Answers judged", f"{q.judged}, pass rate {_pct(q.pass_rate)}"),
         ("Older verdicts not scored", _e(q.ignored_older)),
+        ("Judge tokens and cost", _e(format_usage(q.usage, "judge calls"))),
         ("Human labels matched", f"{agree.n}, agreement {_pct(agree.accuracy)}, kappa {kappa}"),
         (
             "Judge calibrated",
@@ -222,7 +225,18 @@ def _judge_block(judgment: Judgment | None) -> str:
         f"<tr><td>{_verdict(v.passed)}</td><td>{_e(name)}</td><td>{_e(v.reason)}</td></tr>"
         for name, v in judgment.criteria.items()
     )
-    return f"<h4>Judge ({_e(judgment.judge_model)})</h4><table><tbody>{rows}</tbody></table>"
+    return (
+        f"<h4>Judge ({_e(judgment.judge_model)})</h4><table><tbody>{rows}</tbody></table>"
+        f"<p class='note'>Judge call: {_tokens_cost(judgment)}</p>"
+    )
+
+
+def _tokens_cost(item: RunRecord | Judgment) -> str:
+    """Per-run or per-judgment tokens and the cost OpenRouter charged."""
+    return (
+        f"tokens {item.input_tokens:,} in / {item.output_tokens:,} out · "
+        f"cost {_e(format_cost(item.cost_usd))}"
+    )
 
 
 def _run_card(
@@ -274,7 +288,10 @@ def _run_card(
             f"<h4>Human label</h4><p>{_verdict(label.passed)} by {_e(label.labeled_by)}{note}</p>"
         )
     served = ", ".join(record.served_models) or "not recorded"
-    body.append(f"<p class='note'>Served by: {_e(served)} · requests: {record.model_requests}</p>")
+    body.append(
+        f"<p class='note'>Served by: {_e(served)} · requests: {record.model_requests} · "
+        f"{_tokens_cost(record)}</p>"
+    )
     html = (
         f'<details class="run" data-tags="{_e(" ".join(sorted(tags)))}">'
         f"{summary_line}{''.join(body)}</details>"

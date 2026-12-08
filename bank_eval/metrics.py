@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from bank_eval.cases import EvalCase
-from bank_eval.recorder import RunRecord
+from bank_eval.recorder import RunRecord, UsageTotal, total_usage
 from bank_eval.trajectory import run_passed, score_run
 
 
@@ -54,6 +54,8 @@ class EvalSummary:
     cases: list[CaseSummary]
     # How many requests each underlying model served (all runs, including errors).
     served_models: Counter = field(default_factory=Counter)
+    # Tokens and cost of every run, errors included (failed requests can be billed too).
+    usage: UsageTotal = field(default_factory=UsageTotal)
 
     def _pct(self, n: int) -> float | None:
         return n / len(self.cases) if self.cases else None
@@ -112,4 +114,5 @@ def summarize(cases: list[EvalCase], records: list[RunRecord], runs_per_case: in
             s.passes += 1
         else:
             s.failed_checks.update(c.name for c in checks if not c.passed)
-    return EvalSummary(runs_per_case, list(summaries.values()), served)
+    usage = total_usage(r for r in records if r.case_id in by_id)
+    return EvalSummary(runs_per_case, list(summaries.values()), served, usage)

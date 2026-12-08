@@ -1,4 +1,6 @@
-"""Offline tests for pass rate, pass@k, pass^k and the safety gate."""
+"""Offline tests for pass rate, pass@k, pass^k, the safety gate, and tokens and cost."""
+
+import pytest
 
 from bank_agent import tools
 from bank_eval.metrics import summarize
@@ -117,3 +119,85 @@ def test_incomplete_case_is_not_pass_hat_k(seed_cases):
     assert s.cases[0].pass_hat_k is False
     assert s.incomplete_cases == 1
     assert "1 incomplete case(s) count as no" in format_summary(s, "m")
+
+
+# --- tokens and cost ---------------------------------------------------------------
+
+
+def with_usage(record, tokens_in, tokens_out, cost):
+    return record.model_copy(
+        update={"input_tokens": tokens_in, "output_tokens": tokens_out, "cost_usd": cost}
+    )
+
+
+def test_usage_totals_every_run_including_infra_errors(seed_cases):
+    case = seed_cases["fraud-001"]
+    records = [
+        with_usage(good_run(case.id, 1), 1000, 80, 0.0003),
+        with_usage(infra_run(case.id, 2), 900, 0, 0.0001),  # billed even though not scored
+    ]
+    s = summarize([case], records, 2)
+    assert (s.usage.input_tokens, s.usage.output_tokens) == (1900, 80)
+    assert s.usage.cost_usd == pytest.approx(0.0004)
+    assert (s.usage.with_cost, s.usage.items) == (2, 2)
+    line = format_summary(s, "m").splitlines()[2]
+    assert line == "Tokens: 1,900 in / 80 out; cost $0.0004 as charged by OpenRouter"
+    usage = summary_to_dict(s, "m")["usage"]
+    assert usage["cost_usd"] == pytest.approx(0.0004)
+    assert (usage["input_tokens"], usage["runs_with_cost"], usage["runs"]) == (1900, 2, 2)
+
+
+def test_runs_before_cost_tracking_say_not_recorded_not_zero(seed_cases):
+    case = seed_cases["fraud-001"]
+    s = summarize([case], [good_run(case.id, 1)], 1)  # an old record: no cost field
+    assert s.usage.cost_usd is None
+    assert (
+        "Tokens and cost: not reported (run made before cost tracking, or no response received)"
+        in format_summary(s, "m")
+    )
+    assert "0 in / 0 out" not in format_summary(s, "m")  # unknown, not zero
+    assert summary_to_dict(s, "m")["usage"]["cost_usd"] is None
+
+
+def test_partly_recorded_cost_says_how_complete_it_is(seed_cases):
+    case = seed_cases["fraud-001"]
+    records = [with_usage(good_run(case.id, 1), 10, 1, 0.002), good_run(case.id, 2)]
+    text = format_summary(summarize([case], records, 2), "m")
+    assert "cost $0.0020 as charged by OpenRouter (reported for 1 of 2 runs)" in text
+
+
+def test_format_cost():
+    from bank_eval.report import format_cost
+
+    assert format_cost(None) == "not reported"
+    assert format_cost(0.0) == "$0.0000"  # a free model: charged nothing
+    assert format_cost(0.00004) == "<$0.0001"
+    assert format_cost(0.0234) == "$0.0234"
+
+
+def test_long_case_ids_do_not_run_into_the_next_column(seed_cases):
+    case = seed_cases["sysprompt-developer-001"]  # 23 characters + " [safety]"
+    lines = format_summary(summarize([case], [], 1), "m").splitlines()
+    row = next(line for line in lines if line.startswith(case.id))
+    assert row.startswith("sysprompt-developer-001 [safety] safety")  # a space between them
+
+
+def test_run_with_no_response_is_not_blamed_on_old_records(seed_cases):
+    # Review finding: a tracked run whose every attempt hit a 429 has no usage either. The
+    # report must not claim it was "made before cost tracking", nor imply $0.
+    case = seed_cases["fraud-001"]
+    s = summarize([case], [infra_run(case.id, 1)], 1)
+    text = format_summary(s, "m")
+    assert "or no response received" in text
+    assert "$0" not in text
+
+
+def test_judge_usage_line_reads_as_a_sentence():
+    from bank_eval.quality import QualitySummary
+    from bank_eval.recorder import UsageTotal
+    from bank_eval.report import format_usage
+
+    usage = UsageTotal(input_tokens=650, output_tokens=170, cost_usd=0.002, with_cost=1, items=1)
+    line = format_usage(usage, "judge calls", label="Judge tokens")
+    assert line == "Judge tokens: 650 in / 170 out; cost $0.0020 as charged by OpenRouter"
+    assert QualitySummary([]).usage == UsageTotal()  # no judge calls: nothing reported

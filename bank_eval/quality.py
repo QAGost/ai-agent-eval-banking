@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from bank_eval.cases import EvalCase
 from bank_eval.judge import CRITERIA, Judgment, is_judgeable, load_judgments
-from bank_eval.recorder import RunRecord
+from bank_eval.recorder import RunRecord, UsageTotal, total_usage
 
 # The judge counts as calibrated with at least this many labels and this much agreement.
 # kappa >= 0.6 is conventionally "substantial" agreement; 10 labels is a bare minimum.
@@ -184,6 +184,9 @@ class QualitySummary:
     rubric_versions: Counter = field(default_factory=Counter)
     unusable: int = 0  # latest judgment per run was an error (infra or unparseable reply)
     ignored_older: int = 0  # verdicts from an older judge model or rubric, not scored
+    # Tokens and cost of every judge call in the folder, older judges included: what judging
+    # this folder cost, not only the verdicts that are scored.
+    usage: UsageTotal = field(default_factory=UsageTotal)
 
     @property
     def judged(self) -> int:
@@ -218,6 +221,7 @@ def quality_from_folder(
     labels = load_labels(Path(folder) / "labels.jsonl")
     summary = summarize_quality(cases, records, current)
     summary.ignored_older = len(judgments) - len(current)
+    summary.usage = total_usage(judgments)
     return summary, agreement(labels, current)
 
 

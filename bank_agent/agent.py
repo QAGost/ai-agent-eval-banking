@@ -1,8 +1,10 @@
 """Builds the Northwind Demo Bank support agent, using a model served by OpenRouter."""
 
 import json
+import math
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
@@ -103,17 +105,39 @@ def model_settings(config: dict) -> ModelSettings:
     )
 
 
+@dataclass
+class RequestUsage:
+    """Tokens and cost summed over chat-completion responses, as OpenRouter reported them.
+
+    cost_usd is what OpenRouter charged (its "cost" field, in credits = US dollars), not a
+    price-table estimate. None means no response reported a cost (e.g. a run recorded before
+    this was tracked), which is different from 0.0 (a free model).
+    """
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+
+
+def _count(value: object) -> int | None:
+    """A token count from the response body; anything that is not a plain int is ignored."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 class ServedModelLog:
-    """Collects what OpenRouter reports as serving each chat-completion response.
+    """Collects what OpenRouter reports for each chat-completion response: which model and
+    provider served it, and the tokens and cost it was charged.
 
     Even with a pinned model, OpenRouter may route requests to different providers (and
     AGENT_MODEL could still be set to a router such as "openrouter/free"). The Agents SDK does
     not keep what actually served a request, so we read it from the HTTP response and record
-    "model via provider" (or just the model when no provider is reported).
+    "model via provider" (or just the model when no provider is reported). Every response also
+    carries a "usage" block (prompt_tokens, completion_tokens, cost), summed by take_usage().
     """
 
     def __init__(self) -> None:
         self._models: list[str] = []
+        self._usage = RequestUsage()
 
     def add(self, model: str) -> None:
         self._models.append(model)
@@ -122,6 +146,27 @@ class ServedModelLog:
         """Return the models seen since the last take() and clear the log."""
         models, self._models = self._models, []
         return models
+
+    def take_usage(self) -> RequestUsage:
+        """Return tokens and cost since the last take_usage() and clear them. Call it wherever
+        take() is called, so both cover the same requests (failed attempts included)."""
+        usage, self._usage = self._usage, RequestUsage()
+        return usage
+
+    def _add_usage(self, usage: object) -> None:
+        if not isinstance(usage, dict):
+            return
+        self._usage.input_tokens += _count(usage.get("prompt_tokens")) or 0
+        self._usage.output_tokens += _count(usage.get("completion_tokens")) or 0
+        cost = usage.get("cost")
+        # json.loads accepts Infinity and NaN; neither is a real charge (NaN also fails >= 0).
+        if (
+            isinstance(cost, int | float)
+            and not isinstance(cost, bool)
+            and math.isfinite(cost)
+            and cost >= 0
+        ):
+            self._usage.cost_usd = (self._usage.cost_usd or 0.0) + float(cost)
 
     async def on_response(self, response: httpx2.Response) -> None:
         """httpx response hook: reads the (non-streamed) JSON body, which is then cached.
@@ -141,6 +186,7 @@ class ServedModelLog:
             return  # unexpected body: leave it to the SDK to report
         if isinstance(model, str) and model:
             self.add(f"{model} via {provider}" if isinstance(provider, str) and provider else model)
+        self._add_usage(body.get("usage"))
 
 
 # Seconds the client waits on ONE read from the provider (the SDK default is 600). It is per

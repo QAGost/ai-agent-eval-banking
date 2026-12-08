@@ -38,8 +38,9 @@ from bank_eval.runner import (
 if TYPE_CHECKING:  # type hints only: importing the agent pulls in the SDK and openai
     from bank_agent.agent import ServedModelLog
 
-# Pinned, dated snapshot (DeepSeek family; the agent is Gemma). Cheap paid model: about
-# $0.15 / $0.60 per million input / output tokens, well under a cent per judged run.
+# Pinned, dated snapshot (DeepSeek family; the agent is Gemma). A cheap paid model, well under
+# a cent per judged run; prices change, so the cost OpenRouter charged is recorded per judgment
+# (cost_usd) instead of being quoted here.
 DEFAULT_JUDGE_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 # Greedy decoding: the judge should be as repeatable as possible.
 DEFAULT_JUDGE_TEMPERATURE = 0.0
@@ -105,6 +106,10 @@ class Judgment(BaseModel):
     criteria: dict[str, CriterionVerdict] = {}
     served_models: list[str] = []
     latency_s: float = 0.0
+    # Tokens and cost OpenRouter reported for this judge call (None = not recorded).
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
     error: str | None = None
     # "infra" = API/network problem; "parse" = the judge's reply was unusable. Neither is scored.
     error_type: Literal["infra", "parse"] | None = None
@@ -271,6 +276,9 @@ def judge_runs(
     for case, record in todo:
         fatal = False
         started[0] = 0.0
+        if served_log is not None:  # drop anything left over, as run_eval does per run
+            served_log.take()
+            served_log.take_usage()
         try:
             judgment = judge_run(case, record, patient_judge, judge_settings)
             if started[0]:
@@ -283,6 +291,9 @@ def judge_runs(
             fatal = is_fatal(exc)
         if served_log is not None:  # on every path, so a failed request is traceable too
             judgment.served_models = served_log.take()
+            usage = served_log.take_usage()  # billed retries included
+            judgment.input_tokens, judgment.output_tokens = usage.input_tokens, usage.output_tokens
+            judgment.cost_usd = usage.cost_usd
         append_judgment(out_path, judgment)
         judgments.append(judgment)
         infra_in_a_row = infra_in_a_row + 1 if judgment.error_type == "infra" else 0

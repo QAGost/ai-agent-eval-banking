@@ -275,7 +275,12 @@ def test_live_judge_sends_pinned_greedy_settings_end_to_end(
                 "model": DEFAULT_JUDGE_MODEL,
                 "provider": "SomeProvider",
                 "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                "usage": {
+                    "prompt_tokens": 640,
+                    "completion_tokens": 170,
+                    "total_tokens": 810,
+                    "cost": 0.00005,
+                },
             },
         )
 
@@ -294,6 +299,9 @@ def test_live_judge_sends_pinned_greedy_settings_end_to_end(
     assert saved.passed is False and saved.criteria["clear"].reason == "too long"
     assert saved.judge_settings == config
     assert saved.served_models == [f"{DEFAULT_JUDGE_MODEL} via SomeProvider"]
+    # The judge call's tokens and the cost OpenRouter charged are recorded.
+    assert (saved.input_tokens, saved.output_tokens) == (640, 170)
+    assert saved.cost_usd == pytest.approx(0.00005)
 
 
 def test_injected_text_cannot_close_the_fence(seed_cases):
@@ -330,12 +338,15 @@ def test_served_model_is_kept_when_the_request_fails(tmp_path, seed_cases, recor
 
     def failing(_prompt):
         log.add("fake/judge via P")
+        log._add_usage({"prompt_tokens": 600, "completion_tokens": 0, "cost": 0.00001})
         raise api_error(500)
 
     todo = [(seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)])]
     judgments = judge_runs(todo, failing, SETTINGS, tmp_path / "j.jsonl", log)
     assert judgments[0].error_type == "infra"
     assert judgments[0].served_models == ["fake/judge via P"]
+    # A billed failed request is recorded too, so the folder's judge cost is complete.
+    assert (judgments[0].input_tokens, judgments[0].cost_usd) == (600, pytest.approx(0.00001))
 
 
 def test_repeated_connection_errors_stop_judging(tmp_path, seed_cases, recorded_runs):
@@ -351,3 +362,20 @@ def test_repeated_connection_errors_stop_judging(tmp_path, seed_cases, recorded_
 
     judgments = judge_runs(todo, down, SETTINGS, tmp_path / "j.jsonl", sleep=no_wait)
     assert len(calls) == len(judgments) == MAX_CONSECUTIVE_INFRA_ERRORS
+
+
+def test_judge_loop_drops_leftover_usage(tmp_path, seed_cases, recorded_runs):
+    from bank_agent.agent import ServedModelLog
+
+    log = ServedModelLog()
+    log.add("leftover/model")
+    log._add_usage({"prompt_tokens": 999, "cost": 9.0})  # from outside this judging
+
+    def judge(_prompt):
+        log._add_usage({"prompt_tokens": 600, "completion_tokens": 150, "cost": 0.00004})
+        return reply()
+
+    todo = [(seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)])]
+    judgment = judge_runs(todo, judge, SETTINGS, tmp_path / "j.jsonl", log)[0]
+    assert judgment.served_models == []
+    assert (judgment.input_tokens, judgment.cost_usd) == (600, pytest.approx(0.00004))

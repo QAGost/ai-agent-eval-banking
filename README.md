@@ -383,11 +383,17 @@ python run_agent.py 'I am customer CUST-1002, PIN 7390. Is the $1,240 charge on 
 ```
 
 The output shows the agent's final answer, followed by the list of tool calls it made (tool
-name and arguments), the run latency, the number of model requests used and which model served
-them. Evals use one pinned model (not the `openrouter/free` router, which picks a different
+name and arguments), the run latency, the number of model requests used, which model served
+them, and the tokens and cost. Evals use one pinned model (not the `openrouter/free` router, which picks a different
 model per request), so runs are comparable. Every eval run records the model settings (in
 `meta.json` and each run record) and the model and provider that actually served each request;
-the report lists the served models and providers. Requests only go to providers that support
+the report lists the served models and providers. Each run and each judge call also records its
+tokens and **the cost OpenRouter charged** (the `usage.cost` field every OpenRouter response
+carries), summed over every response OpenRouter returned for it, retried attempts included. The
+console report, `summary.json` and the HTML report show the totals. That is the bill as
+OpenRouter reports it, not an estimate from a price table. A request that timed out or lost its
+connection returns no usage, so it cannot be counted, and a run with no response at all shows
+"not reported", never $0 (the same as runs recorded before cost tracking). Requests only go to providers that support
 every setting sent, so the recorded settings are the ones used. If OpenRouter answers "no
 endpoints found", unset `AGENT_SEED` / `AGENT_PROVIDER` or choose another model.
 Those tool calls are what later labs evaluate.
@@ -459,8 +465,9 @@ python report_runs.py results/<timestamp>      # offline: writes results/<timest
 
 One self-contained page per run folder, for reading a run rather than only its score:
 - **Summary**: model and sampling settings, which providers served it, runs scored, model
-  requests, latency, run pass rate, pass@k / pass^k and the safety gate; then the judge, rubric
-  version, human-label agreement, kappa, and whether the judge is calibrated.
+  requests, tokens and cost, latency, run pass rate, pass@k / pass^k and the safety gate; then
+  the judge, its tokens and cost, rubric version, human-label agreement, kappa, and whether the
+  judge is calibrated. Each run and judge call also shows its own tokens and cost.
 - **Cases**: passed runs, pass@k, pass^k, judge passes and the failed checks or criteria.
 - **Runs**, filterable (All / Failures / Errors / Read this): the prompt, the answer, every tool
   call in order with its arguments and output, every check with its reason (pass or fail), the
@@ -531,7 +538,7 @@ This project is an independent implementation in a different domain (a banking a
 with synthetic data). No code from that repository is used. What it adds:
 
 - repeated runs per case with pass@k / pass^k, and safety cases that must pass every run
-- a pinned model, with its sampling settings and the model and provider that served each request recorded per run
+- a pinned model, with its sampling settings, the model and provider that served each request, and the tokens and cost OpenRouter charged, recorded per run
 - AI-generated test cases that are schema-checked and approved by a human before joining the golden set
 - security-focused checks: verification before account access, no credentials in answers
 - a mock MCP server for the tools, with fault-injection tests (slow, failing, injecting tool)
