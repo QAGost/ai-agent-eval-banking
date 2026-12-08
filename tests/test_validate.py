@@ -22,7 +22,7 @@ def test_valid_candidate_has_no_problems():
 
 
 def test_all_seed_cases_are_valid(seed_cases):
-    assert len(seed_cases) == 9
+    assert len(seed_cases) == 13
     for case in seed_cases.values():
         assert validate_case(case.model_dump())[1] == []
 
