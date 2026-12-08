@@ -1,10 +1,13 @@
 """Run records: everything we need to score (and re-score) one agent run later.
 
 CLAUDE.md requires recording every run: case id, run number, tool calls, answer,
-latency and errors. Records are written as JSONL so results can be compared over time.
+latency and errors; tokens and cost are recorded too. Records are written as JSONL so results
+can be compared over time.
 """
 
 import json
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,6 +35,12 @@ class RunRecord(BaseModel):
     answer: str | None = None
     latency_s: float = 0.0
     model_requests: int = 0
+    # Tokens and cost OpenRouter reported for every request in this run, failed attempts
+    # included (they are billed too). cost_usd None = not recorded (runs made before this was
+    # tracked), which is not the same as 0.0 (a free model).
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
     error: str | None = None
     # "infra" = API/network/rate-limit problem: the run is NOT scored (not the agent's fault).
     # "agent" = the agent itself failed (e.g. hit max_turns): counts as a failed run.
@@ -83,3 +92,32 @@ def append_record(path: str | Path, record: RunRecord) -> None:
 def load_records(path: str | Path) -> list[RunRecord]:
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     return [RunRecord.model_validate_json(line) for line in lines if line.strip()]
+
+
+@dataclass
+class UsageTotal:
+    """Tokens and cost added up over run records or judgments.
+
+    cost_usd is the sum of the costs OpenRouter reported, None if no item reported one.
+    with_cost / items says how complete that sum is: a folder mixing runs made before and after
+    cost tracking shows "cost from 3 of 5 runs" instead of a silently low total.
+    """
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+    with_cost: int = 0
+    items: int = 0
+
+
+def total_usage(items: Iterable[Any]) -> UsageTotal:
+    """Sum input_tokens / output_tokens / cost_usd over RunRecords or Judgments."""
+    total = UsageTotal()
+    for item in items:
+        total.items += 1
+        total.input_tokens += item.input_tokens
+        total.output_tokens += item.output_tokens
+        if item.cost_usd is not None:
+            total.with_cost += 1
+            total.cost_usd = (total.cost_usd or 0.0) + item.cost_usd
+    return total

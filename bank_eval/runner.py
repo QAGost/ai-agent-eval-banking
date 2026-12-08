@@ -173,6 +173,7 @@ def run_eval(
             )
             if served_log is not None:
                 served_log.take()  # drop anything left over from outside this run
+                served_log.take_usage()
             stop = False
             try:
                 out = retry_after_rate_limit(attempt, sleep, log)
@@ -187,7 +188,11 @@ def run_eval(
                 stop = is_fatal(exc)
             record.latency_s = round(time.perf_counter() - started[0], 3)
             if served_log is not None:
+                # Every request of the run, failed attempts included: they are billed too.
                 record.served_models = served_log.take()
+                usage = served_log.take_usage()
+                record.input_tokens, record.output_tokens = usage.input_tokens, usage.output_tokens
+                record.cost_usd = usage.cost_usd
             append_record(records_path, record)
             records.append(record)
             status = "ERROR " + record.error_type if record.error else "done"

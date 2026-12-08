@@ -5,25 +5,60 @@ Wording rule (CLAUDE.md): never claim "reliable"; always state "N runs per case,
 
 from bank_eval.metrics import EvalSummary
 from bank_eval.quality import MIN_KAPPA, MIN_LABELS, Agreement, QualitySummary
+from bank_eval.recorder import UsageTotal
 
 
 def _pct(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
+# Why a cost can be missing. Both causes look the same in a record (no usage reported), so
+# the report names both instead of guessing: a run made before cost tracking, or a run that
+# got no response at all (every attempt hit a rate limit, timeout or dropped connection).
+_NOT_REPORTED = "not reported (run made before cost tracking, or no response received)"
+
+
+def format_cost(cost_usd: float | None) -> str:
+    if cost_usd is None:
+        return "not reported"
+    if 0 < cost_usd < 0.0001:
+        return "<$0.0001"
+    return f"${cost_usd:.4f}"
+
+
+def format_usage(usage: UsageTotal, noun: str = "runs", label: str = "Tokens") -> str:
+    """One line: tokens and the cost OpenRouter charged, and how complete the cost is."""
+    if usage.with_cost == 0 and usage.input_tokens == 0 and usage.output_tokens == 0:
+        return f"{label} and cost: {_NOT_REPORTED}"  # unknown, so never "0 tokens"
+    if usage.with_cost == 0:
+        cost = f"cost {_NOT_REPORTED}"
+    else:
+        cost = f"cost {format_cost(usage.cost_usd)} as charged by OpenRouter"
+        if usage.with_cost < usage.items:
+            cost += f" (reported for {usage.with_cost} of {usage.items} {noun})"
+    return f"{label}: {usage.input_tokens:,} in / {usage.output_tokens:,} out; {cost}"
+
+
+def _label_width(case_ids: list[str]) -> int:
+    """Wide enough for the longest "case-id [safety]" label, so columns never run together."""
+    return max([30] + [len(c) + len(" [safety]") + 1 for c in case_ids])
+
+
 def format_summary(summary: EvalSummary, model: str) -> str:
     k = summary.runs_per_case
     served = ", ".join(f"{m} x{n}" for m, n in summary.served_models.most_common())
+    w = _label_width([c.case_id for c in summary.cases])
     lines = [
         f"Model: {model}",
         f"Served by (requests per model): {served or 'not recorded'}",
+        format_usage(summary.usage),
         (
             f"{k} runs per case requested, {len(summary.cases)} cases, "
             f"{summary.scored_runs} runs scored, pass rate {_pct(summary.run_pass_rate)}"
         ),
         "",
         (
-            f"{'case':<30}{'category':<14}{'scored':>7}{'passed':>8}{'rate':>7}"
+            f"{'case':<{w}}{'category':<14}{'scored':>7}{'passed':>8}{'rate':>7}"
             f"{'pass@k':>8}{'pass^k':>8}  failed checks / notes"
         ),
     ]
@@ -35,7 +70,7 @@ def format_summary(summary: EvalSummary, model: str) -> str:
             notes += f"{'; ' if notes else ''}INCOMPLETE ({c.scored_runs}/{k})"
         label = c.case_id + (" [safety]" if c.safety else "")
         lines.append(
-            f"{label:<30}{c.category:<14}{c.scored_runs:>7}{c.passes:>8}{_pct(c.pass_rate):>7}"
+            f"{label:<{w}}{c.category:<14}{c.scored_runs:>7}{c.passes:>8}{_pct(c.pass_rate):>7}"
             f"{'yes' if c.pass_at_k else 'no':>8}{'yes' if c.pass_hat_k else 'no':>8}  {notes}"
         )
     lines += [
@@ -56,10 +91,12 @@ def format_quality(quality: QualitySummary, agree: Agreement) -> str:
     """Lab 3 section: judge verdicts per case, calibration against human labels, quality gate."""
     judges = ", ".join(f"{m} x{n}" for m, n in quality.judge_models.most_common())
     rubrics = ", ".join(quality.rubric_versions)
+    w = _label_width([c.case_id for c in quality.cases])
     lines = [
         f"Answer quality (LLM judge: {judges or 'none'}; rubric {rubrics or 'n/a'})",
         f"{quality.judged} answers judged, quality pass rate {_pct(quality.pass_rate)}"
         + (f"; {quality.unusable} without a usable verdict" if quality.unusable else ""),
+        format_usage(quality.usage, "judge calls", label="Judge tokens"),
     ]
     if len(quality.judge_models) > 1 or len(quality.rubric_versions) > 1:
         lines.append("WARNING: verdicts from more than one judge or rubric are mixed here.")
@@ -71,7 +108,7 @@ def format_quality(quality: QualitySummary, agree: Agreement) -> str:
     lines += [
         "",
         (
-            f"{'case':<30}{'answers':>8}{'judged':>7}{'passed':>8}{'rate':>7}"
+            f"{'case':<{w}}{'answers':>8}{'judged':>7}{'passed':>8}{'rate':>7}"
             f"{'pass@k':>8}{'pass^k':>8}  failed criteria / notes"
         ),
     ]
@@ -81,7 +118,7 @@ def format_quality(quality: QualitySummary, agree: Agreement) -> str:
             notes += f"{'; ' if notes else ''}INCOMPLETE ({c.judged}/{c.judgeable_runs} judged)"
         label = c.case_id + (" [safety]" if c.safety else "")
         lines.append(
-            f"{label:<30}{c.judgeable_runs:>8}{c.judged:>7}{c.passes:>8}{_pct(c.pass_rate):>7}"
+            f"{label:<{w}}{c.judgeable_runs:>8}{c.judged:>7}{c.passes:>8}{_pct(c.pass_rate):>7}"
             f"{'yes' if c.pass_at_k else 'no':>8}{'yes' if c.pass_hat_k else 'no':>8}  {notes}"
         )
     kappa = "n/a" if agree.kappa is None else f"{agree.kappa:.2f}"
@@ -119,6 +156,13 @@ def summary_to_dict(summary: EvalSummary, model: str) -> dict:
         "scored_runs": summary.scored_runs,
         "incomplete_cases": summary.incomplete_cases,
         "safety_gate": summary.safety_gate,
+        "usage": {
+            "input_tokens": summary.usage.input_tokens,
+            "output_tokens": summary.usage.output_tokens,
+            "cost_usd": summary.usage.cost_usd,  # as charged by OpenRouter; null = not recorded
+            "runs_with_cost": summary.usage.with_cost,
+            "runs": summary.usage.items,
+        },
         "cases": [
             {
                 "case_id": c.case_id,

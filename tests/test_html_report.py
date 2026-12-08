@@ -241,3 +241,26 @@ def test_write_report_and_cli(folder, monkeypatch, capsys):
     assert report_runs.main() == 0
     assert (folder / REPORT_NAME).exists()
     assert "Wrote" in capsys.readouterr().out
+
+
+def test_tokens_and_cost_are_shown_and_old_folders_say_not_recorded(folder):
+    html = build_report(folder)  # the fixture's runs predate cost tracking
+    assert (
+        "Tokens and cost: not reported (run made before cost tracking, or no response received)"
+        in html
+    )
+
+    records = load_records(folder / "runs.jsonl")
+    for r in records:
+        r.input_tokens, r.output_tokens, r.cost_usd = 1000, 50, 0.0002
+    write_jsonl(folder / "runs.jsonl", records)
+    judged = judgment("balance-001", 1)
+    judged.input_tokens, judged.output_tokens, judged.cost_usd = 650, 170, 0.00005
+    write_jsonl(folder / "judgments.jsonl", [judged])
+
+    html = build_report(folder)
+    assert "Tokens: 4,000 in / 200 out; cost $0.0008 as charged by OpenRouter" in html
+    assert "tokens 1,000 in / 50 out · cost $0.0002" in html  # each run card
+    assert "Judge Tokens" not in html  # the HTML labels it in the table row instead
+    assert "Tokens: 650 in / 170 out; cost &lt;$0.0001 as charged by OpenRouter" in html
+    assert "Judge call: tokens 650 in / 170 out · cost &lt;$0.0001" in html

@@ -20,6 +20,7 @@ import time
 from agents import Runner, ToolCallItem
 
 from bank_agent.agent import ServedModelLog, bank_mcp_server, build_agent
+from bank_eval.report import format_cost
 
 MAX_TURNS = 8
 
@@ -67,6 +68,9 @@ def main() -> int:
     print(f"Latency: {latency_s:.2f}s")
     print(f"Model requests: {model_requests}")
     print(f"Served by: {', '.join(served.take()) or 'not recorded'}")
+    usage = served.take_usage()
+    cost = format_cost(usage.cost_usd)  # same wording as the eval reports
+    print(f"Tokens: {usage.input_tokens:,} in / {usage.output_tokens:,} out; cost {cost}")
     return 0
 
 
