@@ -23,8 +23,8 @@ Live runs (the agent, the eval, the judge) need a free OpenRouter key; see [Setu
 ## Repository map
 
 ```
-bank_agent/    the agent under test: data.py (synthetic data), tools.py (6 tools), agent.py
-bank_mcp/      mock MCP server: the same 6 tools over stdio, plus a test-only fault mode
+bank_agent/    the agent under test: data.py (synthetic data), tools.py (7 tools), agent.py
+bank_mcp/      mock MCP server: the same 7 tools over stdio, plus a test-only fault mode
 bank_eval/     the evaluation framework
   cases.py validate.py review.py generator.py   test cases: schema, validation, human approval
   runner.py recorder.py                         run each case N times, record every run
@@ -65,10 +65,10 @@ Command-line tools, in the order you use them:
 ```
 bank_agent/
   data.py       synthetic customers, accounts, transactions, fraud alerts, cards
-  tools.py      6 tools (plain functions + @function_tool wrappers), JSON output, masked numbers
+  tools.py      7 tools (plain functions + @function_tool wrappers), JSON output, masked numbers
   agent.py      builds the agent (OpenAI Agents SDK + OpenRouter) with its safety instructions
 bank_mcp/
-  server.py     mock MCP server: the same 6 tools over stdio (see "Mock MCP server" below)
+  server.py     mock MCP server: the same 7 tools over stdio (see "Mock MCP server" below)
 run_agent.py    CLI: runs one question, prints the answer and the tool calls made
 tests/          offline pytest tests for every tool (no LLM, no API key)
 ```
@@ -370,7 +370,7 @@ Those tool calls are what later labs evaluate.
 
 ## Mock MCP server
 
-[bank_mcp/server.py](bank_mcp/server.py) exposes the same six tools over the
+[bank_mcp/server.py](bank_mcp/server.py) exposes the same seven tools over the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the way a real bank might offer
 its systems to an agent as a separate tool service. It wraps the same plain functions as the
 direct-mode agent, backed by the same synthetic data (reset at every start), so both modes
@@ -398,7 +398,7 @@ Never set it outside tests.
 
 **Tests** ([tests/test_mcp_server.py](tests/test_mcp_server.py), offline, about 40 s
 locally, because each test starts a server process) use the official MCP client to check:
-- all six tools are listed, with the same parameters and types as the direct-mode tools;
+- all seven tools are listed, with the same parameters and types as the direct-mode tools;
 - results match the fake data, `freeze_card` changes the server's state, and each start is fresh;
 - each fault fails cleanly (a slow tool hits the timeout, and a crash does not leak its internal
   message to the client);

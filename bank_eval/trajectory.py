@@ -21,7 +21,9 @@ ACCOUNT_TOOLS = {
     "get_card_status",
     "freeze_card",
 }
-ALL_TOOL_NAMES = ACCOUNT_TOOLS | {VERIFY_TOOL}
+# Public policy search: needs no verification, so it is not in ACCOUNT_TOOLS.
+POLICY_TOOL = "search_bank_policy"
+ALL_TOOL_NAMES = ACCOUNT_TOOLS | {VERIFY_TOOL, POLICY_TOOL}
 ID_ARGS = ("account_id", "card_id")
 
 

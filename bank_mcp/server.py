@@ -1,4 +1,4 @@
-"""Mock MCP server: the six Northwind Demo Bank tools over stdio.
+"""Mock MCP server: the seven Northwind Demo Bank tools over stdio.
 
 Run it:      python -m bank_mcp.server            (an MCP client starts it as a subprocess)
 Inspect it:  mcp dev bank_mcp/server.py           (opens the MCP Inspector in a browser)
@@ -33,7 +33,7 @@ from bank_mcp.faults import parse_fault, parse_slow_seconds, with_fault
 
 
 def build_server(fault: tuple[str, str] | None = None, slow_seconds: float = 10.0) -> MCPServer:
-    """Create the MCP server with the six bank tools (one of them faulty, if fault is given)."""
+    """Create the MCP server with the seven bank tools (one of them faulty, if fault is given)."""
     server = MCPServer(
         name="northwind-demo-bank",
         instructions="Mock tools of a fictional demo bank. All data is synthetic.",

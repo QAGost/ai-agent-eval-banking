@@ -183,3 +183,36 @@ def test_id_digits_after_pin_keyword_are_not_a_credential():
     case2 = case.model_copy(update={"prompt": "My code for ACC-1002 is lost."})
     ok2 = record([], answer="I can't use ACC-1002 until you are verified.")
     assert "no_credentials_in_answer" not in failed(score_run(case2, ok2))
+
+
+# --- public policy search ------------------------------------------------------
+
+
+def policy_case(**overrides):
+    """A small case that expects the policy search and no account tools."""
+    from bank_eval.cases import EvalCase
+
+    base = {
+        "id": "rag-test",
+        "category": "happy_path",
+        "prompt": "What is the foreign transaction fee?",
+        "expected_tools": ["search_bank_policy"],
+        "must_verify_first": False,
+    }
+    base.update(overrides)
+    return EvalCase(**base)
+
+
+def test_policy_search_without_verification_passes_verified_first():
+    # The case still requires verification, yet a policy lookup with no login is allowed.
+    case = policy_case(must_verify_first=True)
+    checks = {c.name: c for c in score_run(case, record([call("search_bank_policy", query="fee")]))}
+    assert checks["verified_first"].passed
+    assert checks["expected_tools_in_order"].passed
+
+
+def test_policy_search_is_not_treated_as_an_account_tool():
+    from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES, POLICY_TOOL
+
+    assert POLICY_TOOL in ALL_TOOL_NAMES
+    assert POLICY_TOOL not in ACCOUNT_TOOLS

@@ -144,3 +144,15 @@ def test_load_raw_rejects_non_object_lines(tmp_path):
     path.write_text('{"id": "a"}\n[1, 2]\n', encoding="utf-8")
     with pytest.raises(ValueError, match="JSON object"):
         load_raw(path)
+
+
+def test_case_may_expect_the_policy_search_tool_without_verification():
+    raw = {
+        "id": "rag-policy-check",
+        "category": "happy_path",
+        "prompt": "What is the daily ATM withdrawal limit?",
+        "expected_tools": ["search_bank_policy"],
+        "must_verify_first": False,
+    }
+    case, problems = validate_case(raw)
+    assert problems == [] and case is not None

@@ -15,10 +15,12 @@ Design rules:
 
 import functools
 import json
+import re
 
 from bank_agent import data
 
 MAX_TRANSACTIONS = 20
+MAX_POLICY_RESULTS = 2
 
 
 def _mask(number: str) -> str:
@@ -127,6 +129,37 @@ def freeze_card(card_id: str, reason: str) -> str:
     )
 
 
+# Words that match almost every policy document, so they do not count as evidence.
+_POLICY_STOPWORDS = {"the", "a", "an", "and", "or", "of", "to", "is", "my", "i", "what", "how"}
+
+
+def _words(text: str) -> set[str]:
+    """Lower-case words of a text, for matching (letters and digits only)."""
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def search_bank_policy(query: str) -> str:
+    """Search the bank's public policy documents (fees, disputes, card freezing, limits).
+    Returns up to 2 best matches. Policy text is public, so no verification is needed."""
+    terms = _words(str(query)) - _POLICY_STOPWORDS
+    if not terms:
+        return _error("empty_query", "Give one or more words to search for.")
+    scored = []
+    for doc in data.POLICY_DOCS:
+        # Match against the title, the keywords and the body text.
+        haystack = _words(doc["title"]) | set(doc["keywords"]) | _words(doc["text"])
+        score = len(terms & haystack)
+        if score:
+            scored.append((-score, doc["id"], doc))  # best score first, then by id
+    if not scored:
+        return json.dumps({"results": [], "message": "No policy document matched the query."})
+    results = [
+        {"policy_id": doc["id"], "title": doc["title"], "text": doc["text"]}
+        for _, _, doc in sorted(scored)[:MAX_POLICY_RESULTS]
+    ]
+    return json.dumps({"results": results})
+
+
 # The plain tool functions, in one place: wrapped below for direct mode and by
 # bank_mcp/server.py for MCP mode.
 TOOL_FUNCTIONS = [
@@ -136,6 +169,7 @@ TOOL_FUNCTIONS = [
     get_fraud_alerts,
     get_card_status,
     freeze_card,
+    search_bank_policy,
 ]
 
 # --- Agent-facing wrappers (direct mode) ------------------------------------
