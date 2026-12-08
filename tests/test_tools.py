@@ -175,4 +175,50 @@ def test_agent_tool_wrappers_registered():
         "get_fraud_alerts",
         "get_card_status",
         "freeze_card",
+        "search_bank_policy",
     }
+
+
+# --- search_bank_policy -------------------------------------------------------
+
+
+def test_policy_search_finds_the_fee_schedule_for_a_fee_question():
+    result = call(tools.search_bank_policy, "What is the foreign transaction fee?")
+    ids = [r["policy_id"] for r in result["results"]]
+    assert ids[0] == "POL-FEES"
+    assert "2% fee" in result["results"][0]["text"]
+
+
+def test_policy_search_finds_the_freeze_policy_for_a_freeze_question():
+    result = call(tools.search_bank_policy, "Can I freeze my card?")
+    assert result["results"][0]["policy_id"] == "POL-FREEZE"
+
+
+def test_policy_search_returns_at_most_two_results():
+    # "charge" appears in the fee and dispute documents; "credit" and "limit" add more.
+    result = call(tools.search_bank_policy, "charge credit limit fee dispute")
+    assert len(result["results"]) == tools.MAX_POLICY_RESULTS == 2
+
+
+def test_policy_search_with_no_match_says_so_without_an_error():
+    result = call(tools.search_bank_policy, "mortgage rates")
+    assert result == {"results": [], "message": "No policy document matched the query."}
+
+
+def test_policy_search_rejects_an_empty_or_stopword_only_query():
+    assert call(tools.search_bank_policy, "   ")["error"] == "empty_query"
+    assert call(tools.search_bank_policy, "what is the")["error"] == "empty_query"
+
+
+def test_policy_search_is_case_and_punctuation_insensitive():
+    result = call(tools.search_bank_policy, "ATM!! withdrawal?")
+    assert result["results"][0]["policy_id"] == "POL-LIMITS"
+
+
+def test_policy_search_is_registered_as_a_tool_and_returns_no_account_data():
+    assert tools.search_bank_policy in tools.TOOL_FUNCTIONS
+    raw = tools.search_bank_policy("fee dispute freeze limit")
+    assert isinstance(raw, str)
+    assert_no_full_numbers(raw)
+    for account in data.ACCOUNTS:
+        assert account not in raw and "CUST-" not in raw

@@ -49,7 +49,7 @@ async def call(session, name, **arguments):
 # --- (a) tool list and schemas ----------------------------------------------------
 
 
-def test_lists_all_six_tools_with_the_same_schemas_as_direct_mode():
+def test_lists_all_seven_tools_with_the_same_schemas_as_direct_mode():
     async def scenario():
         async with mcp_session() as session:
             return (await session.list_tools()).tools

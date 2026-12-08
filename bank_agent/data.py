@@ -187,6 +187,51 @@ CARDS = {
     },
 }
 
+# Public policy documents (FICTIONAL Northwind Demo Bank text) for the policy search tool.
+# The search tool scores each document against the query. Generic words (card, charge, limit)
+# can match more than one document, so the search may return a loosely related second result.
+POLICY_DOCS = [
+    {
+        "id": "POL-FEES",
+        "title": "Fee schedule",
+        "keywords": ["fee", "fees", "charge", "maintenance", "foreign", "replacement", "stop"],
+        "text": (
+            "The monthly maintenance fee is $5.00. It is waived when the account keeps a "
+            "minimum balance of $1,500.00. Foreign transactions carry a 2% fee. A replacement "
+            "card costs $10.00. A stop-payment request costs $25.00."
+        ),
+    },
+    {
+        "id": "POL-DISPUTES",
+        "title": "Disputing a card transaction",
+        "keywords": ["dispute", "disputes", "unauthorized", "charge", "refund", "credit"],
+        "text": (
+            "A customer can dispute a card transaction within 60 days of the statement date. "
+            "The bank issues a provisional credit within 10 business days while it investigates. "
+            "Disputes are decided within 90 days."
+        ),
+    },
+    {
+        "id": "POL-FREEZE",
+        "title": "Freezing and unfreezing a card",
+        "keywords": ["freeze", "frozen", "unfreeze", "lock", "block", "card"],
+        "text": (
+            "A card can be frozen at the customer's request. A freeze takes effect immediately "
+            "and blocks new purchases and withdrawals. To unfreeze a card, the customer contacts "
+            "support. Freezing a card does not cancel it."
+        ),
+    },
+    {
+        "id": "POL-LIMITS",
+        "title": "Withdrawal and transfer limits",
+        "keywords": ["limit", "limits", "atm", "withdrawal", "transfer", "daily", "online"],
+        "text": (
+            "The daily ATM withdrawal limit is $500.00. The daily online transfer limit is "
+            "$10,000.00. Limits can be changed by calling support."
+        ),
+    },
+]
+
 # Snapshot of the mutable state so tests (and eval runs) can start clean.
 _INITIAL_CARDS = copy.deepcopy(CARDS)
 
