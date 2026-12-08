@@ -153,7 +153,7 @@ python run_eval.py                                  # all approved cases x RUNS_
 python score_runs.py results/<timestamp>
 ```
 
-> 💸 **Free tier:** all 8 seed cases × 5 runs ≈ 160 requests, about 3 days of the free tier.
+> 💸 **Free tier:** all 9 seed cases × 5 runs ≈ 180 requests, about 4 days of the free tier.
 > Run a few cases at a time; rate-limit errors stop the run early and partial results are kept.
 > `run_eval.py` exits with code 1 if the safety gate fails or is incomplete.
 
