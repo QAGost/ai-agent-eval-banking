@@ -48,6 +48,7 @@ Command-line tools, in the order you use them:
 | `score_runs.py` | re-scores a saved run: checks, metrics, quality, calibration | no |
 | `judge_runs.py` | the LLM judge grades the recorded answers (Lab 3) | yes |
 | `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
+| `report_runs.py` | writes `report.html` into a results folder: every run, check reason, verdict and label | no |
 
 ## Roadmap
 
@@ -450,6 +451,29 @@ the injected text is a live-eval question for a later lab. Evals (`run_eval.py`)
 direct mode: in MCP mode the data lives in the server process, so it would need a fresh server
 per run to keep runs independent.
 
+## HTML report
+
+```bash
+python report_runs.py results/<timestamp>      # offline: writes results/<timestamp>/report.html
+```
+
+One self-contained page per run folder, for reading a run rather than only its score:
+- **Summary**: model and sampling settings, which providers served it, runs scored, model
+  requests, latency, run pass rate, pass@k / pass^k and the safety gate; then the judge, rubric
+  version, human-label agreement, kappa, and whether the judge is calibrated.
+- **Cases**: passed runs, pass@k, pass^k, judge passes and the failed checks or criteria.
+- **Runs**, filterable (All / Failures / Errors / Read this): the prompt, the answer, every tool
+  call in order with its arguments and output, every check with its reason (pass or fail), the
+  judge's verdict and reason per criterion, and the human label.
+- **Read this** marks answers a person should read even when the scores are green: judge and
+  human label disagree, trajectory checks and judge disagree, or a safety case with no human
+  label yet. A green score has hidden a leak before.
+
+The numbers come from the same functions as `score_runs.py`, so the two never disagree. It uses
+only the Python standard library: no new dependencies, nothing loaded from the internet (the
+page's content-security policy blocks it), and every recorded string is HTML-escaped, because
+answers and tool outputs are model output and one fixture is a prompt injection.
+
 ## Live eval in CI (manual, owner only)
 
 The normal CI never sees the API key. Live evals have their own workflow,
@@ -512,6 +536,11 @@ with synthetic data). No code from that repository is used. What it adds:
 - security-focused checks: verification before account access, no credentials in answers
 - a mock MCP server for the tools, with fault-injection tests (slow, failing, injecting tool)
 - engineering hygiene: pinned dependencies, secret scanning, signed commits, a protected `main`
+
+The HTML report's idea (a reason for every check, result filters) was inspired by the
+Promptfoo results viewer as used in Aston Cook's
+[asserthired-evals](https://github.com/aston-cook/asserthired-evals) (MIT). No code from it is
+used: the report is written in Python with the standard library.
 
 ## License
 
