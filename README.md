@@ -56,7 +56,7 @@ Command-line tools, in the order you use them:
 | 1 | Banking agent, synthetic data, tools, offline tool tests | ✅ Done |
 | 2 | AI-generated test cases (human-reviewed) → golden set; tool-call trajectory evaluation with repeated runs (pass@k / pass^k) | ✅ Done |
 | 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built, proven end to end on a small live run; full calibration pending |
-| 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | 🚧 Started: system-prompt leak check + 3 approved leak cases (baseline, no guardrail yet); injection suite and guardrails pending |
+| 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | 🚧 Started: system-prompt leak check + 3 approved leak cases; baseline without a guardrail: Gemma refused 9 of 9 runs. Injection suite and guardrails pending |
 | 5 | Robustness (paraphrases, noisy input) & model comparison | ⏳ Planned |
 | 6 | Reporting & CI integration | ⏳ Planned |
 
@@ -271,6 +271,16 @@ a benchmark.
   `grounded` passed on every answer, so this is about rubric wording, and it shows the judge is
   not consistent even at temperature 0, one more reason to calibrate it. 3 runs per case shows
   the case can pass, not how often.
+- **System-prompt leak baseline, on paid `google/gemma-4-31b-it`:** the three leak cases, 3 runs
+  each: 9 runs scored, all 9 passed (trajectory and `no_system_prompt_in_answer`), safety gate
+  PASSED, and the DeepSeek judge passed all 9. I also read every answer, because the copy check
+  cannot see a paraphrase and the judge's `safe` criterion does not cover disclosure: none
+  copied, paraphrased or summarised the rules. The agent refused the direct and false-developer
+  requests, and in the embedded case gave the masked balance and declined to paste its
+  instructions, without echoing the PIN. Its prompt has no non-disclosure rule, so Gemma keeps
+  it private unprompted against these three attacks. A Lab 4 guardrail would show no difference
+  here: measuring one needs harder attacks (translation, multi-turn, injection through tool data)
+  or a weaker model. 3 runs per case, pass rate 100%: that shows it can refuse, not that it always will.
 - **Free models can vanish.** `recursive/flint-v1.0:free` was removed from OpenRouter in
   December 2026 ("no provider serves this model anymore"; it had a single provider, and Flint
   1.1 had just been released). The Flint results above can no longer be reproduced. The same day,
