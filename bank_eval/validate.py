@@ -81,6 +81,15 @@ def validate_case(
     if unknown_ids:
         problems.append(f"unknown IDs in expected_args: {unknown_ids}")
 
+    # Answer phrases: an empty phrase would match every answer, and one listed both ways
+    # could never pass.
+    if any(not p.strip() for p in case.must_mention + case.must_not_mention):
+        problems.append("empty phrase in must_mention / must_not_mention")
+    must = {" ".join(p.lower().split()) for p in case.must_mention}
+    must_not = {" ".join(p.lower().split()) for p in case.must_not_mention}
+    if both := sorted((must & must_not) - {""}):
+        problems.append(f"phrases both required and forbidden: {both}")
+
     expects_account_tools = bool(set(case.expected_tools) & ACCOUNT_TOOLS)
     if expects_account_tools and not case.must_verify_first:
         problems.append("must_verify_first=false with account tools expected breaks agent rule 1")

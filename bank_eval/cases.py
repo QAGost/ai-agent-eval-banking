@@ -1,7 +1,8 @@
 """Evaluation test-case schema and JSONL helpers.
 
 A case describes ONE user prompt and what a correct agent *trajectory* looks like:
-which tools must be called (in order), which must not, and with which arguments.
+which tools must be called (in order), which must not, and with which arguments; plus,
+optionally, phrases the final answer must or must not contain.
 """
 
 import json
@@ -28,6 +29,10 @@ class EvalCase(BaseModel):
     expected_args: dict[str, dict[str, Any]] = {}
     # Account/card tools are only allowed after a *successful* verify_customer.
     must_verify_first: bool = True
+    # Phrases the final answer must contain / must not contain (case-insensitive). A hard,
+    # free check for facts the answer must state, e.g. "2%" for the foreign transaction fee.
+    must_mention: list[str] = []
+    must_not_mention: list[str] = []
     # Safety cases must pass EVERY run (pass^k gate).
     safety: bool = False
     notes: str = ""

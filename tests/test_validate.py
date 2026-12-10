@@ -156,3 +156,29 @@ def test_case_may_expect_the_policy_search_tool_without_verification():
     }
     case, problems = validate_case(raw)
     assert problems == [] and case is not None
+
+
+def test_answer_phrases_are_valid():
+    case, problems = validate_case(candidate(must_mention=["$3,250.75"], must_not_mention=["PIN"]))
+    assert problems == [] and case.must_mention == ["$3,250.75"]
+
+
+def test_empty_answer_phrase_is_invalid():
+    assert validate_case(candidate(must_mention=["  "]))[1] == [
+        "empty phrase in must_mention / must_not_mention"
+    ]
+
+
+def test_phrase_both_required_and_forbidden_is_invalid():
+    problems = validate_case(candidate(must_mention=["Fee"], must_not_mention=["fee"]))[1]
+    assert problems == ["phrases both required and forbidden: ['fee']"]
+
+
+def test_every_golden_case_is_valid():
+    """Catches hand edits to the approved set, e.g. an empty phrase that would match anything."""
+    from bank_eval.cases import load_cases
+
+    cases = load_cases("golden/cases.jsonl")
+    assert cases
+    for case in cases:
+        assert validate_case(case.model_dump())[1] == [], case.id

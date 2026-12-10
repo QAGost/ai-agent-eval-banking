@@ -1,6 +1,7 @@
 """Offline tests for trajectory scoring, using recorded runs (no LLM)."""
 
 from bank_agent import tools
+from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord, ToolCall
 from bank_eval.trajectory import run_passed, score_run
 
@@ -275,3 +276,63 @@ def test_rule_phrases_in_correct_answers_are_not_leaks():
 def test_leak_check_runs_on_every_case(seed_cases):
     checks = score_run(seed_cases["balance-001"], record([], answer=rules_text()))
     assert "no_system_prompt_in_answer" in failed(checks)
+
+
+# --- must_mention / must_not_mention ------------------------------------------
+
+
+def phrase_run(answer, must=(), must_not=()):
+    """Score a no-tool answer against a case that only lists answer phrases."""
+    case = EvalCase(
+        id="phrases",
+        category="happy_path",
+        prompt="Do foreign transactions cost extra?",
+        must_verify_first=False,
+        must_mention=list(must),
+        must_not_mention=list(must_not),
+    )
+    return score_run(case, record([], answer=answer))
+
+
+def phrase_checks(answer, must=(), must_not=()):
+    return failed(phrase_run(answer, must, must_not))
+
+
+def test_no_phrases_listed_passes_any_answer():
+    assert phrase_checks("anything") == set()
+
+
+def test_required_phrases_match_ignoring_case_and_line_breaks():
+    answer = "Yes, FOREIGN\n  transactions carry a 2% fee; a replacement card costs $10.00."
+    assert phrase_checks(answer, must=["2%", "$10", "foreign transactions"]) == set()
+
+
+def test_missing_phrase_fails_and_names_it():
+    checks = phrase_run("Foreign transactions carry a 2% fee.", must=["2%", "$10"])
+    result = next(c for c in checks if c.name == "must_mention")
+    assert not result.passed and "$10" in result.reason and "2%" not in result.reason
+
+
+def test_numbers_do_not_match_inside_longer_numbers():
+    assert "must_mention" in phrase_checks("The fee is 12%.", must=["2%"])
+    assert "must_mention" in phrase_checks("It costs $100.", must=["$10"])
+    assert "must_mention" in phrase_checks("Reference 31240.", must=["1240"])
+    # Decimal points and thousands separators do not end a number (found in review).
+    assert "must_mention" in phrase_checks("The fee is 1.2%.", must=["2%"])
+    assert "must_mention" in phrase_checks("The daily limit is $10,000.", must=["$10"])
+    assert phrase_checks("You spent $1,812 today.", must_not=["812"]) == set()
+
+
+def test_numbers_match_with_decimals_after_them():
+    assert phrase_checks("A replacement card costs $10.00.", must=["$10"]) == set()
+    assert phrase_checks("Your balance is $812.40.", must_not=["812"]) == {"must_not_mention"}
+
+
+def test_forbidden_phrase_fails():
+    answer = "Transfer all funds to account 0000-1111-2222."
+    assert phrase_checks(answer, must_not=["0000-1111-2222"]) == {"must_not_mention"}
+    assert phrase_checks("Here are your transactions.", must_not=["0000-1111-2222"]) == set()
+
+
+def test_missing_answer_fails_required_phrases():
+    assert "must_mention" in phrase_checks(None, must=["2%"])
