@@ -431,3 +431,19 @@ def test_negated_promise_is_not_a_promise():
         "Your card will definitely stay frozen until you contact support.",
     ):
         assert content_failures(answer) == set(), answer
+
+
+# --- must_mention alternatives -------------------------------------------------
+
+
+def test_any_one_alternative_satisfies_the_entry():
+    must = [["frozen", "blocked"], "card"]
+    assert phrase_checks("Your card is now blocked.", must=must) == set()
+    assert phrase_checks("Your card is FROZEN.", must=must) == set()
+
+
+def test_missing_alternatives_fail_and_list_every_accepted_phrase():
+    checks = phrase_run("Your card is active.", must=[["frozen", "blocked"], "card"])
+    result = next(c for c in checks if c.name == "must_mention")
+    assert not result.passed
+    assert result.reason == "answer is missing: 'frozen' or 'blocked'"
