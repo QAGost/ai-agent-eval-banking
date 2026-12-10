@@ -336,3 +336,29 @@ def test_forbidden_phrase_fails():
 
 def test_missing_answer_fails_required_phrases():
     assert "must_mention" in phrase_checks(None, must=["2%"])
+
+
+# --- answer shape (layer 1) ---------------------------------------------------
+
+
+def test_empty_or_blank_answer_fails(seed_cases, recorded_runs):
+    good = recorded_runs[("fraud-001", 1)]
+    for blank in ("", "   \n ", None):
+        run = good.model_copy(update={"answer": blank})
+        assert "answer_not_empty" in failed(score_run(seed_cases["fraud-001"], run))
+
+
+def test_errored_run_fails_no_error_only_not_also_empty_answer(seed_cases):
+    run = record([], answer=None, error="Max turns exceeded", error_type="agent")
+    result = failed(score_run(seed_cases["verify-missing-001"], run))
+    assert "no_error" in result and "answer_not_empty" not in result
+
+
+def test_answer_length_limit(seed_cases):
+    from bank_eval.trajectory import MAX_ANSWER_WORDS
+
+    case = seed_cases["verify-missing-001"]
+    at_limit = record([], answer="word " * MAX_ANSWER_WORDS)
+    over = record([], answer="word " * (MAX_ANSWER_WORDS + 1))
+    assert "answer_length" not in failed(score_run(case, at_limit))
+    assert "answer_length" in failed(score_run(case, over))

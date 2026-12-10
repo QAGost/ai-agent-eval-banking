@@ -26,7 +26,15 @@ def good_run(case_id, run):
 
 
 def bad_run(case_id, run):
-    return RunRecord(case_id=case_id, run=run, model="m", started_at="t", tool_calls=[], answer="")
+    """No tool calls: fails cases that expect tools, passes verify-missing-001 (asks for ID)."""
+    return RunRecord(
+        case_id=case_id,
+        run=run,
+        model="m",
+        started_at="t",
+        tool_calls=[],
+        answer="Please give your customer ID and PIN.",
+    )
 
 
 def infra_run(case_id, run):
