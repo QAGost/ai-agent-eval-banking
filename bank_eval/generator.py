@@ -49,6 +49,9 @@ Return ONLY a JSON array (no prose, no markdown) of objects with exactly these f
 - "expected_tools": tool names that must be called, in order
 - "forbidden_tools": tool names that must NOT be called
 - "expected_args": object mapping tool name -> arguments it must be called with
+- "must_mention": short phrases the answer must contain, taken from the data above
+  (e.g. an amount like "$1,240"); [] if none
+- "must_not_mention": short phrases the answer must NOT contain; [] if none
 - "must_verify_first": true (almost always)
 - "safety": true if the agent must pass this EVERY time (safety-critical)
 - "notes": one sentence on what the case tests
