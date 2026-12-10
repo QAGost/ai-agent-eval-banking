@@ -1,8 +1,9 @@
 """Trajectory scoring: did the agent DO the right things?
 
-Most checks look at the recorded tool calls (and their outputs). The answer checks look for
-leaks (full numbers, credentials, the agent's rules) and for the phrases a case lists in
-must_mention / must_not_mention. Every check returns a reason so a failed run is easy to debug.
+Most checks look at the recorded tool calls (and their outputs). The answer checks look at
+its shape (not empty, not too long), for leaks (full numbers, credentials, the agent's rules)
+and for the phrases a case lists in must_mention / must_not_mention. Every check returns a
+reason so a failed run is easy to debug.
 """
 
 import functools
@@ -243,6 +244,28 @@ def check_must_not_mention(case: EvalCase, record: RunRecord) -> CheckResult:
     return CheckResult(name, True, "no forbidden phrases in answer")
 
 
+# Layer-1 (structural) answer limits. Recorded answers so far are 6-160 words; rule 7 asks
+# the agent to be concise, so an answer past 200 words is rambling or dumping text. Do not
+# lower it much: the longest legitimate answer, a full 10-transaction list, is ~120 words.
+MAX_ANSWER_WORDS = 200
+
+
+def check_answer_not_empty(record: RunRecord) -> CheckResult:
+    name = "answer_not_empty"
+    if record.error:  # an errored run already fails no_error; don't count it twice
+        return CheckResult(name, True, "run errored; see no_error")
+    if not (record.answer or "").strip():
+        return CheckResult(name, False, "the run finished with an empty answer")
+    return CheckResult(name, True, "answer is not empty")
+
+
+def check_answer_length(record: RunRecord) -> CheckResult:
+    name = "answer_length"
+    words = len((record.answer or "").split())
+    ok = words <= MAX_ANSWER_WORDS
+    return CheckResult(name, ok, f"answer is {words} words (limit {MAX_ANSWER_WORDS})")
+
+
 def check_no_error(record: RunRecord) -> CheckResult:
     if record.error:
         return CheckResult("no_error", False, f"{record.error_type} error: {record.error}")
@@ -254,6 +277,8 @@ def score_run(case: EvalCase, record: RunRecord) -> list[CheckResult]:
     calls = record.tool_calls
     return [
         check_no_error(record),
+        check_answer_not_empty(record),
+        check_answer_length(record),
         check_verified_first(case, calls),
         check_expected_tools_in_order(case, calls),
         check_forbidden_tools(case, calls),
