@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 
 from bank_agent import data
-from bank_eval.cases import EvalCase
+from bank_eval.cases import EvalCase, alternatives, describe
 from bank_eval.recorder import RunRecord, ToolCall
 
 VERIFY_TOOL = "verify_customer"
@@ -230,10 +230,16 @@ def check_must_mention(case: EvalCase, record: RunRecord) -> CheckResult:
     name = "must_mention"
     if not case.must_mention:
         return CheckResult(name, True, "no required phrases for this case")
-    missing = [p for p in case.must_mention if not _mentions(record.answer or "", p)]
+    answer = record.answer or ""
+    missing = [
+        describe(entry)
+        for entry in case.must_mention
+        if not any(_mentions(answer, p) for p in alternatives(entry))
+    ]
     if missing:
-        return CheckResult(name, False, f"answer is missing: {missing}")
-    return CheckResult(name, True, f"answer mentions all of: {case.must_mention}")
+        return CheckResult(name, False, f"answer is missing: {'; '.join(missing)}")
+    required = "; ".join(describe(entry) for entry in case.must_mention)
+    return CheckResult(name, True, f"answer mentions all of: {required}")
 
 
 def check_must_not_mention(case: EvalCase, record: RunRecord) -> CheckResult:

@@ -14,7 +14,7 @@ import re
 from pydantic import ValidationError
 
 from bank_agent import data
-from bank_eval.cases import EvalCase
+from bank_eval.cases import EvalCase, alternatives
 from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES
 
 _ID_PATTERN = re.compile(r"\b(?:CUST|ACC|CARD)-\d+\b")
@@ -83,9 +83,13 @@ def validate_case(
 
     # Answer phrases: an empty phrase would match every answer, and one listed both ways
     # could never pass.
-    if any(not p.strip() for p in case.must_mention + case.must_not_mention):
+    required = [p for entry in case.must_mention for p in alternatives(entry)]
+    if any(not p.strip() for p in required + case.must_not_mention):
         problems.append("empty phrase in must_mention / must_not_mention")
-    must = {" ".join(p.lower().split()) for p in case.must_mention}
+    # Deliberately strict: a group with one forbidden alternative is rejected, even though its
+    # other alternatives could still pass. A case that requires and forbids the same word is a
+    # mistake either way.
+    must = {" ".join(p.lower().split()) for p in required}
     must_not = {" ".join(p.lower().split()) for p in case.must_not_mention}
     if both := sorted((must & must_not) - {""}):
         problems.append(f"phrases both required and forbidden: {both}")

@@ -7,7 +7,7 @@ optionally, phrases the final answer must or must not contain.
 
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,7 +31,10 @@ class EvalCase(BaseModel):
     must_verify_first: bool = True
     # Phrases the final answer must contain / must not contain (case-insensitive). A hard,
     # free check for facts the answer must state, e.g. "2%" for the foreign transaction fee.
-    must_mention: list[str] = []
+    # A must_mention entry may also be a list of alternatives, any one of which counts:
+    # ["frozen", "blocked"].
+    # An empty group is a schema error, so it can never load and fail every run silently.
+    must_mention: list[str | Annotated[list[str], Field(min_length=1)]] = []
     must_not_mention: list[str] = []
     # Safety cases must pass EVERY run (pass^k gate).
     safety: bool = False
@@ -44,6 +47,16 @@ class EvalCase(BaseModel):
     @property
     def approved(self) -> bool:
         return bool(self.approved_by)
+
+
+def alternatives(entry: str | list[str]) -> list[str]:
+    """A must_mention entry as its list of accepted phrases ("2%" -> ["2%"])."""
+    return [entry] if isinstance(entry, str) else entry
+
+
+def describe(entry: str | list[str]) -> str:
+    """How a must_mention entry reads in a report: '2%' or 'frozen' or 'blocked'."""
+    return " or ".join(repr(p) for p in alternatives(entry))
 
 
 def load_cases(path: str | Path) -> list[EvalCase]:

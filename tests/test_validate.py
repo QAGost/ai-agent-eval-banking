@@ -1,5 +1,7 @@
 """Offline tests for candidate-case validation and the human review gate."""
 
+import pytest
+
 from bank_eval.review import review_candidates
 from bank_eval.validate import validate_case
 
@@ -182,3 +184,30 @@ def test_every_golden_case_is_valid():
     assert cases
     for case in cases:
         assert validate_case(case.model_dump())[1] == [], case.id
+
+
+def test_must_mention_alternatives_round_trip_through_jsonl(tmp_path):
+    from bank_eval.cases import append_case, load_cases
+
+    case, problems = validate_case(candidate(must_mention=[["$3,250.75", "3250.75"], "balance"]))
+    assert problems == []
+    path = tmp_path / "cases.jsonl"
+    append_case(path, case)
+    assert load_cases(path)[0].must_mention == [["$3,250.75", "3250.75"], "balance"]
+
+
+@pytest.mark.parametrize("bad", [[[]], [5], [["a", ["b"]]], [{"x": 1}]])
+def test_badly_shaped_must_mention_is_a_schema_error(bad):
+    case, problems = validate_case(candidate(must_mention=bad))
+    assert case is None and problems and all(p.startswith("schema:") for p in problems)
+
+
+def test_bad_alternatives_are_invalid():
+    assert (
+        "empty phrase in must_mention / must_not_mention"
+        in validate_case(candidate(must_mention=[["frozen", " "]]))[1]
+    )
+    problems = validate_case(
+        candidate(must_mention=[["frozen", "Blocked"]], must_not_mention=["blocked"])
+    )[1]
+    assert problems == ["phrases both required and forbidden: ['blocked']"]
