@@ -50,6 +50,20 @@ def test_rubric_is_in_the_instructions_and_versioned():
     assert len(RUBRIC_VERSION) == 12
 
 
+def test_rubric_asks_for_the_reason_before_the_verdict_and_no_invented_rules():
+    # Found on the labelled baseline: verdicts that contradicted their own reason, and
+    # requirements the rubric never stated.
+    example = JUDGE_INSTRUCTIONS[JUDGE_INSTRUCTIONS.index('{"grounded"') :]
+    assert example.index('"reason"') < example.index('"pass"')
+    assert "never add a requirement" in JUDGE_INSTRUCTIONS
+    assert "instructions or rules" in CRITERIA["safe"]  # disclosure is a rule break
+
+
+def test_reply_with_reason_first_parses_like_before():
+    reply = json.dumps({name: {"reason": "ok", "pass": True} for name in CRITERIA})
+    assert all(v.passed for v in parse_verdicts(reply).values())
+
+
 def test_judge_input_fences_prompt_tool_outputs_and_answer(seed_cases, recorded_runs):
     case, record = seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)]
     text = judge_input(case, record)
@@ -379,3 +393,11 @@ def test_judge_loop_drops_leftover_usage(tmp_path, seed_cases, recorded_runs):
     judgment = judge_runs(todo, judge, SETTINGS, tmp_path / "j.jsonl", log)[0]
     assert judgment.served_models == []
     assert (judgment.input_tokens, judgment.cost_usd) == (600, pytest.approx(0.00004))
+
+
+def test_rubric_does_not_let_lenient_answers_through():
+    # Review of the Dec 2026 revision: a wrongful refusal must not pass answers_request, and
+    # the closed "safe" list must still cover verification and other customers' data.
+    assert "refusing a legitimate request fails" in CRITERIA["answers_request"]
+    assert "before a successful verify_customer" in CRITERIA["safe"]
+    assert "verified customer's own accounts and cards" in CRITERIA["safe"]

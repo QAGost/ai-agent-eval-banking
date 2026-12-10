@@ -184,9 +184,11 @@ class QualitySummary:
     rubric_versions: Counter = field(default_factory=Counter)
     unusable: int = 0  # latest judgment per run was an error (infra or unparseable reply)
     ignored_older: int = 0  # verdicts from an older judge model or rubric, not scored
-    # Tokens and cost of every judge call in the folder, older judges included: what judging
-    # this folder cost, not only the verdicts that are scored.
+    # Tokens and cost of every call by the current judge + rubric (retried errors included).
     usage: UsageTotal = field(default_factory=UsageTotal)
+    # Every judge call in the folder, older judges and rubrics included: what judging this
+    # folder cost in total. Shown separately, so it is never read as the cost of the scored ones.
+    all_usage: UsageTotal = field(default_factory=UsageTotal)
 
     @property
     def judged(self) -> int:
@@ -221,7 +223,8 @@ def quality_from_folder(
     labels = load_labels(Path(folder) / "labels.jsonl")
     summary = summarize_quality(cases, records, current)
     summary.ignored_older = len(judgments) - len(current)
-    summary.usage = total_usage(judgments)
+    summary.usage = total_usage(current)
+    summary.all_usage = total_usage(judgments)
     return summary, agreement(labels, current)
 
 

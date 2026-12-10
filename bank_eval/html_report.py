@@ -153,6 +153,10 @@ def _quality_section(quality: tuple[QualitySummary, Agreement] | None) -> str:
         ("Answers judged", f"{q.judged}, pass rate {_pct(q.pass_rate)}"),
         ("Older verdicts not scored", _e(q.ignored_older)),
         ("Judge tokens and cost", _e(format_usage(q.usage, "judge calls"))),
+        (
+            "All judge calls on this folder (older judges included)",
+            _e(format_usage(q.all_usage, "judge calls")),
+        ),
         ("Human labels matched", f"{agree.n}, agreement {_pct(agree.accuracy)}, kappa {kappa}"),
         (
             "Judge calibrated",
