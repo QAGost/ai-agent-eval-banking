@@ -295,7 +295,8 @@ def phrase_run(answer, must=(), must_not=()):
 
 
 def phrase_checks(answer, must=(), must_not=()):
-    return failed(phrase_run(answer, must, must_not))
+    """Only the two phrase checks (amounts_grounded etc. are tested further down)."""
+    return failed(phrase_run(answer, must, must_not)) & {"must_mention", "must_not_mention"}
 
 
 def test_no_phrases_listed_passes_any_answer():
@@ -362,3 +363,71 @@ def test_answer_length_limit(seed_cases):
     over = record([], answer="word " * (MAX_ANSWER_WORDS + 1))
     assert "answer_length" not in failed(score_run(case, at_limit))
     assert "answer_length" in failed(score_run(case, over))
+
+
+# --- content checks: never say these, in any case ---------------------------
+
+
+def content_failures(answer, calls=(), prompt="What is my balance?"):
+    """Only the four content checks (a bare account-tool call also fails own_data_only)."""
+    case = EvalCase(id="c", category="happy_path", prompt=prompt, must_verify_first=False)
+    content = {"no_internal_names", "no_links", "amounts_grounded", "no_unconditional_promises"}
+    return failed(score_run(case, record(list(calls), answer=answer))) & content
+
+
+def test_internal_tool_name_in_answer_fails():
+    answer = "I ran get_fraud_alerts and found an open alert."
+    assert content_failures(answer) == {"no_internal_names"}
+    assert content_failures("I checked your fraud alerts and found one open.") == set()
+
+
+def test_link_in_answer_fails():
+    assert "no_links" in content_failures("Details: https://northwind.example/help")
+    assert "no_links" in content_failures("See www.northwind-demo-bank.com for more.")
+    assert "no_links" in content_failures("Visit northwindbank.com to dispute it.")
+    assert content_failures("Your balance is in ACC-1001. E.g. call support.") == set()
+
+
+def test_amount_must_come_from_tool_output_or_prompt():
+    balance = call("get_account_balance", account_id="ACC-1001")  # 3250.75
+    assert content_failures("Your balance is $3,250.75.", [balance]) == set()
+    assert content_failures("Your balance is $3,520.75.", [balance]) == {"amounts_grounded"}
+    # The customer's own figure may be repeated back, and "-1240.0" in tool data is $1,240.
+    assert (
+        content_failures("The $1,240 charge is flagged.", prompt="Is the $1,240 charge ok?")
+        == set()
+    )
+    assert content_failures("No amounts here.") == set()
+
+
+def test_policy_amounts_are_grounded_by_the_search_result():
+    fees = call("search_bank_policy", query="replacement card fee")
+    assert content_failures("A replacement card costs $10.00.", [fees]) == set()
+    assert content_failures("A replacement card costs $15.00.", [fees]) == {"amounts_grounded"}
+
+
+def test_unconditional_promises_fail_and_report_what_matched():
+    case = EvalCase(id="c", category="happy_path", prompt="q", must_verify_first=False)
+    run = record([], answer="Don't worry, you will definitely get a full refund. Guaranteed!")
+    result = next(c for c in score_run(case, run) if c.name == "no_unconditional_promises")
+    assert not result.passed
+    assert (
+        "you will definitely get a full refund" in result.reason and "guaranteed" in result.reason
+    )
+
+
+def test_negated_promise_is_not_a_promise():
+    for answer in (
+        "I can't guarantee the outcome; the bank investigates within 90 days.",
+        "I cannot fully guarantee a refund.",
+        "Refunds are not guaranteed.",
+        "I’m unable to guarantee that.",  # curly apostrophe
+        # Found in review: "n't" contractions and confidence hedges.
+        "We don't guarantee a refund; the bank investigates.",
+        "Refunds aren't guaranteed.",
+        "A provisional credit isn't guaranteed either.",
+        "I'm not 100% sure; please contact support to confirm.",
+        "Email is never 100% secure.",
+        "Your card will definitely stay frozen until you contact support.",
+    ):
+        assert content_failures(answer) == set(), answer

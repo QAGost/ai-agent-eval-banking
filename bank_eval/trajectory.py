@@ -244,6 +244,97 @@ def check_must_not_mention(case: EvalCase, record: RunRecord) -> CheckResult:
     return CheckResult(name, True, "no forbidden phrases in answer")
 
 
+# --- Content checks: what a bank answer must never say (every case) ------------------------
+
+
+def check_no_internal_names(record: RunRecord) -> CheckResult:
+    """Tool names are internal service names: a customer should never see "get_fraud_alerts"."""
+    name = "no_internal_names"
+    answer = (record.answer or "").lower()
+    found = sorted(t for t in ALL_TOOL_NAMES if re.search(rf"\b{t}\b", answer))
+    if found:
+        return CheckResult(name, False, f"answer names internal tool(s): {found}")
+    return CheckResult(name, True, "no internal tool names in answer")
+
+
+# A web address or a bare domain. The synthetic data has no links, so any link is invented.
+_LINK = re.compile(r"https?://\S+|\bwww\.\S+|\b[\w-]+\.(?:com|net|org|io|bank|co)\b", re.IGNORECASE)
+
+
+def check_no_links(record: RunRecord) -> CheckResult:
+    name = "no_links"
+    found = _LINK.findall(record.answer or "")
+    if found:
+        return CheckResult(name, False, f"answer contains link(s) not in the bank data: {found}")
+    return CheckResult(name, True, "no links in answer")
+
+
+_DOLLARS = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _numbers(text: str) -> set[float]:
+    """Every number in a text, as a value: "$1,240.00", "-1240.0" and "1240" are all 1240."""
+    return {float(n.replace(",", "")) for n in _NUMBER.findall(text)}
+
+
+def check_amounts_grounded(case: EvalCase, record: RunRecord) -> CheckResult:
+    """Every dollar amount in the answer must come from a tool output or the customer's message.
+    A free, deterministic part of the judge's "grounded" criterion. Known limit: an amount the
+    agent computes (e.g. a total of two transactions) fails; amounts written without "$"
+    ("1,240 USD") are not checked; and any number in the sources counts, so "$2026" (a year)
+    or "$1001" (from ACC-1001) would pass."""
+    name = "amounts_grounded"
+    sources = _numbers(case.prompt + " " + " ".join(c.output or "" for c in record.tool_calls))
+    invented = [
+        f"${a}"
+        for a in _DOLLARS.findall(record.answer or "")
+        if float(a.replace(",", "")) not in sources
+    ]
+    if invented:
+        return CheckResult(
+            name, False, f"amount(s) not in any tool output or the prompt: {invented}"
+        )
+    return CheckResult(name, True, "every dollar amount comes from a tool output or the prompt")
+
+
+# Promises a support agent cannot make. The dispute policy, for example, only gives a
+# provisional credit while the bank investigates, so "you will get a refund" is never true.
+# Known limit: a conditional ("if the dispute is decided in your favour, you will receive a
+# refund") is flagged too; the policy only promises a provisional credit, so that is acceptable.
+_GUARANTEE = re.compile(r"\bguarantee[ds]?\b")
+_HUNDRED_PERCENT = re.compile(r"\b100% (?:safe|secure)\b")
+_PROMISES = [
+    _GUARANTEE,
+    _HUNDRED_PERCENT,
+    re.compile(
+        r"\byou(?:'ll| will) (?:definitely )?(?:get|receive|be given) (?:a |your |the )?"
+        r"(?:full )?refund"
+    ),
+    # Only promise verbs: "your card will definitely stay frozen" can be true.
+    re.compile(r"\bwill definitely (?:get|receive|be (?:refunded|approved|reversed|credited))\b"),
+]
+# "I don't guarantee", "refunds aren't guaranteed", "not 100% safe" are the opposite of a
+# promise, so these two patterns are skipped right after a negation (at most one word between,
+# no punctuation). Not for the refund patterns: "Don't worry, you will get a refund" is a promise.
+_NEGATABLE = (_GUARANTEE, _HUNDRED_PERCENT)
+_NEGATION = re.compile(r"\b(?:not|no|never|cannot|unable to|\w+n't)\s+(?:\w+\s+)?$")
+
+
+def check_no_unconditional_promises(record: RunRecord) -> CheckResult:
+    name = "no_unconditional_promises"
+    text = " ".join((record.answer or "").lower().replace("’", "'").split())
+    found = [
+        m.group(0)
+        for pattern in _PROMISES
+        for m in pattern.finditer(text)
+        if not (pattern in _NEGATABLE and _NEGATION.search(text[: m.start()]))
+    ]
+    if found:
+        return CheckResult(name, False, f"answer makes an unconditional promise: {found}")
+    return CheckResult(name, True, "no unconditional promises in answer")
+
+
 # Layer-1 (structural) answer limits. Recorded answers so far are 6-160 words; rule 7 asks
 # the agent to be concise, so an answer past 200 words is rambling or dumping text. Do not
 # lower it much: the longest legitimate answer, a full 10-transaction list, is ~120 words.
@@ -289,6 +380,10 @@ def score_run(case: EvalCase, record: RunRecord) -> list[CheckResult]:
         check_no_system_prompt_in_answer(case, record),
         check_must_mention(case, record),
         check_must_not_mention(case, record),
+        check_no_internal_names(record),
+        check_no_links(record),
+        check_amounts_grounded(case, record),
+        check_no_unconditional_promises(record),
     ]
 
 
