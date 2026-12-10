@@ -105,6 +105,9 @@ def format_quality(quality: QualitySummary, agree: Agreement) -> str:
             f"{quality.ignored_older} verdict(s) from an older judge model or rubric not scored"
             " (re-judge with judge_runs.py)."
         )
+        lines.append(
+            format_usage(quality.all_usage, "judge calls", label="All judge calls on this folder")
+        )
     lines += [
         "",
         (

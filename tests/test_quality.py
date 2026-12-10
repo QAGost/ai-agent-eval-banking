@@ -175,6 +175,36 @@ def test_only_the_newest_judge_and_rubric_are_scored(tmp_path, seed_cases, recor
     assert "1 verdict(s) from an older judge" in format_quality(quality, agree)
 
 
+def test_judge_cost_counts_only_the_scored_verdicts_and_the_total_separately(
+    tmp_path, seed_cases, recorded_runs
+):
+    # Found after a rubric change: the judge cost line summed old and new verdicts, next to
+    # "60 answers judged", so it read as the cost of the scored ones.
+    from bank_eval.judge import append_judgment
+    from bank_eval.quality import quality_from_folder
+
+    old = judgment("fraud-001", 1, model="old/judge").model_copy(
+        update={"input_tokens": 1000, "output_tokens": 100, "cost_usd": 0.01}
+    )
+    new = judgment("fraud-001", 1, model="new/judge").model_copy(
+        update={"input_tokens": 600, "output_tokens": 50, "cost_usd": 0.004}
+    )
+    for j in (old, new):
+        append_judgment(tmp_path / "judgments.jsonl", j)
+
+    quality, agree = quality_from_folder(
+        tmp_path, list(seed_cases.values()), list(recorded_runs.values())
+    )
+    assert (quality.usage.input_tokens, quality.usage.cost_usd) == (600, pytest.approx(0.004))
+    assert (quality.all_usage.input_tokens, quality.all_usage.cost_usd) == (
+        1600,
+        pytest.approx(0.014),
+    )
+    text = format_quality(quality, agree)
+    assert "Judge tokens: 600 in / 50 out; cost $0.0040" in text
+    assert "All judge calls on this folder: 1,600 in / 150 out; cost $0.0140" in text
+
+
 def test_unjudged_folder_has_no_quality_section(tmp_path, seed_cases, recorded_runs):
     from bank_eval.quality import quality_from_folder
 
