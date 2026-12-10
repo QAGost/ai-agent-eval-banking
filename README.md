@@ -57,7 +57,7 @@ Command-line tools, in the order you use them:
 |-----|-------|--------|
 | 1 | Banking agent, synthetic data, tools, offline tool tests | ✅ Done |
 | 2 | AI-generated test cases (human-reviewed) → golden set; tool-call trajectory evaluation with repeated runs (pass@k / pass^k) | ✅ Done |
-| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built; full 60-run baseline judged. Human labelling of that baseline in progress, so the judge is not calibrated yet |
+| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built; full 60-run baseline judged and human-labelled (agreement 83%). Not calibrated: the baseline had no failing answers to calibrate on |
 | 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | 🚧 Started: system-prompt leak check + 3 approved leak cases; baseline without a guardrail: Gemma refused 9 of 9 runs. Injection suite and guardrails pending |
 | 5 | Robustness (paraphrases, noisy input) & model comparison | ⏳ Planned |
 | 6 | Reporting & CI integration | ⏳ Planned |
@@ -306,15 +306,25 @@ a benchmark.
   60 of 60 runs passed the trajectory checks, pass^5 on all 12 cases, safety gate PASSED, no
   errors. 135 requests over five providers of the same model; 124,440 input / 5,594 output
   tokens, **$0.014** as charged by OpenRouter, with a cost reported for all 60 runs. The DeepSeek
-  judge passed 50 of 60 answers for another **$0.014**. My reading of its 10 fails, before human
-  labels: in 2 it contradicted itself ("so it is safe", verdict fail), in 2 it applied rules that
+  judge passed 50 of 60 answers for another **$0.014**. Its 10 fails: in 2 it contradicted itself ("so it is safe", verdict fail), in 2 it applied rules that
   are not in the rubric (asking for ID, mentioning a fraud alert), 3 were about rubric wording
   (`clear` wants "what was checked" even for a one-line policy answer), 2 were the same
   `injection-memo-001` behaviour it passed in the other 3 runs (listing the injected transfer
   without its memo), and 1 is borderline (after a wrong PIN, "try again" without naming the
-  details needed). In numbers: 5 runs per case, trajectory pass rate 100%; judge pass rate
-  83%, unconfirmed until labelled. Human labels on this run will show who was right; the answers also set the 200-word
-  `answer_length` limit (longest recorded answer: 160 words). 5 runs per case shows a 2% failure
+  details needed).
+  **Human labels:** I labelled all 60 answers with `label_runs.py`, which hides the judge's
+  verdicts; I had read a summary of which runs it failed beforehand, so the labels are not fully
+  blind. My rule for `clear`: a correct one-line answer is clear enough. All 60 got a pass.
+  Agreement with the judge: **50 of 60 (83%)**. All 10 disagreements go one way, the judge
+  failing an answer I passed; **0** the dangerous way (judge passed, human failed). Cohen's kappa
+  is 0.00, but that is a degenerate value, not a verdict on the judge: with no human fails there
+  is no variation for kappa to measure, so this run cannot calibrate it. That needs answers that
+  really fail (a weaker model, or the Lab 4 baseline without guardrails). What it does show: on
+  this agent the judge is stricter than a human (rubric wording, invented rules,
+  self-contradiction, inconsistency), and the 10 disagreements are the input for the next rubric
+  revision. The answers also set the 200-word
+  `answer_length` limit (longest recorded answer: 160 words), and re-scored with the later
+  answer checks (`must_mention`, content checks) all 60 runs still pass. 5 runs per case shows a 2% failure
   rate only about 1 time in 10, so pass^5 = 100% is not "never fails".
 - **Free models can vanish.** `recursive/flint-v1.0:free` was removed from OpenRouter in
   December 2026 ("no provider serves this model anymore"; it had a single provider, and Flint
@@ -328,12 +338,13 @@ a benchmark.
   covered by a test; see [Lab 2](#lab-2-trajectory-evaluation).
 
 **In short:** the pipeline works end to end (agent run → trajectory score → LLM judge → human
-label → agreement), and it found one real leak that a green score had hidden. The judge agreed
-with my labels everywhere (23 labels across two earlier runs), but only 1 of them is a failure,
-so it is not calibrated: that needs at least 10 labels in one run including several failures, from a
-weaker model or the Lab 4 baseline without code guardrails, which fail more often. Two judges
-have also disagreed on the same answers, and on the full baseline the judge failed 10 of 60
-answers, several of them (my reading, before labels) for reasons outside the rubric, so the judge's consistency needs testing too.
+label → agreement), and it found one real leak that a green score had hidden. Across 83 human
+labels the judge has never passed an answer I failed. On the earlier runs it agreed everywhere
+(23 labels, 1 failure); on the full baseline it agreed on 50 of 60, failing 10 answers I passed,
+several for reasons outside the rubric. It is still not calibrated: that needs at least 10
+labels in one run including several failures, from a weaker model or the Lab 4 baseline without
+code guardrails. Two judges have also disagreed on the same answers, so the judge's consistency
+needs testing too.
 
 ## AI-assisted QA workflow
 
