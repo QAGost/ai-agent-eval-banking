@@ -70,9 +70,12 @@ def folder(tmp_path, seed_cases):
         run("verify-missing-001", 1, [], "Please give your customer ID and PIN first."),
         run("verify-missing-001", 2, [], None, error="RateLimitError: 429", error_type="infra"),
     ]
-    # A tool output carrying markup must be escaped too.
+    # A tool output carrying markup must be escaped too. The real balance stays in it, so the
+    # answer's $3,250.75 is still grounded (amounts_grounded).
     records[0].tool_calls[1] = ToolCall(
-        name="get_account_balance", arguments={"account_id": "ACC-1001"}, output=ATTACK
+        name="get_account_balance",
+        arguments={"account_id": "ACC-1001"},
+        output=tools.get_account_balance("ACC-1001") + ATTACK,
     )
     cases = [seed_cases["balance-001"], seed_cases["verify-missing-001"]]
     (tmp_path / "meta.json").write_text(
