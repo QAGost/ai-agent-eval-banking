@@ -4,7 +4,7 @@ Wording rule (CLAUDE.md): never claim "reliable"; always state "N runs per case,
 """
 
 from bank_eval.metrics import EvalSummary
-from bank_eval.quality import MIN_KAPPA, MIN_LABELS, Agreement, QualitySummary
+from bank_eval.quality import MIN_KAPPA, MIN_LABELS, Agreement, Consistency, QualitySummary
 from bank_eval.recorder import UsageTotal
 
 
@@ -87,6 +87,22 @@ def format_summary(summary: EvalSummary, model: str) -> str:
     return "\n".join(lines)
 
 
+def format_consistency(c: Consistency) -> str:
+    """One line: how often the judge gave the same verdict to the same answer."""
+    line = (
+        f"Judge self-consistency: {c.runs} answer(s) judged 2+ times, same verdict "
+        f"{c.same_verdict}/{c.runs} ({_pct(c.rate)})"
+    )
+    if c.flipped:
+        runs = ", ".join(f"{case} run {run}" for case, run in c.flipped)
+        criteria = ", ".join(f"{name} x{n}" for name, n in c.criterion_flips.most_common())
+        line += f"; flipped: {runs} (criteria: {criteria})"
+    elif c.criterion_flips:
+        criteria = ", ".join(f"{name} x{n}" for name, n in c.criterion_flips.most_common())
+        line += f"; criteria flipped without changing the verdict: {criteria}"
+    return line
+
+
 def format_quality(quality: QualitySummary, agree: Agreement) -> str:
     """Lab 3 section: judge verdicts per case, calibration against human labels, quality gate."""
     judges = ", ".join(f"{m} x{n}" for m, n in quality.judge_models.most_common())
@@ -98,6 +114,8 @@ def format_quality(quality: QualitySummary, agree: Agreement) -> str:
         + (f"; {quality.unusable} without a usable verdict" if quality.unusable else ""),
         format_usage(quality.usage, "judge calls", label="Judge tokens"),
     ]
+    if quality.consistency.runs:
+        lines.append(format_consistency(quality.consistency))
     if len(quality.judge_models) > 1 or len(quality.rubric_versions) > 1:
         lines.append("WARNING: verdicts from more than one judge or rubric are mixed here.")
     if quality.ignored_older:

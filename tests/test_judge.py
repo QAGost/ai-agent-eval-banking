@@ -152,6 +152,12 @@ def test_judging_saves_every_verdict_and_resumes(tmp_path, seed_cases, recorded_
     assert len(pending_runs(cases, records, saved, "fake/judge")) == 2
     # ...but a different judge model re-judges everything.
     assert len(pending_runs(cases, records, saved, "other/judge")) == 4
+    # --repeat 2: every answer until it has two usable verdicts (consistency check).
+    again = pending_runs(cases, records, saved, "fake/judge", verdicts_per_run=2)
+    assert len(again) == 4
+    judge_runs(again[:1], lambda _: reply(), SETTINGS, out)
+    saved = load_judgments(out)
+    assert len(pending_runs(cases, records, saved, "fake/judge", verdicts_per_run=2)) == 3
 
 
 def test_infra_error_is_recorded_and_a_fatal_one_stops(tmp_path, seed_cases, recorded_runs):

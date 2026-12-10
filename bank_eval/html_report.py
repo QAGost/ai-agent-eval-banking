@@ -27,12 +27,13 @@ from bank_eval.quality import (
     HumanLabel,
     QualitySummary,
     latest,
+    latest_verdicts,
     load_labels,
     quality_from_folder,
     same_instrument,
 )
 from bank_eval.recorder import RunRecord, load_records
-from bank_eval.report import format_cost, format_usage
+from bank_eval.report import format_consistency, format_cost, format_usage
 from bank_eval.trajectory import CheckResult, run_passed, score_run
 
 REPORT_NAME = "report.html"
@@ -152,6 +153,12 @@ def _quality_section(quality: tuple[QualitySummary, Agreement] | None) -> str:
         ("Rubric version", rubric),
         ("Answers judged", f"{q.judged}, pass rate {_pct(q.pass_rate)}"),
         ("Older verdicts not scored", _e(q.ignored_older)),
+        (
+            "Judge self-consistency",
+            _e(format_consistency(q.consistency))
+            if q.consistency.runs
+            else "not measured (judge_runs.py --repeat 2)",
+        ),
         ("Judge tokens and cost", _e(format_usage(q.usage, "judge calls"))),
         (
             "All judge calls on this folder (older judges included)",
@@ -359,7 +366,7 @@ def build_report(folder: str | Path) -> str:
     quality = quality_from_folder(folder, cases, records)
     # Show the verdicts the quality section scores: newest judge model + rubric only.
     all_judgments = load_judgments(folder / "judgments.jsonl")
-    judgments = latest(same_instrument(all_judgments)) if all_judgments else {}
+    judgments = latest_verdicts(same_instrument(all_judgments)) if all_judgments else {}
     labels = latest(load_labels(folder / "labels.jsonl"))
 
     cards = []

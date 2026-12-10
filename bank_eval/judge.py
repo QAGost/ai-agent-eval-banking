@@ -17,6 +17,7 @@ import hashlib
 import json
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -248,20 +249,26 @@ def load_judgments(path: str | Path) -> list[Judgment]:
 
 
 def pending_runs(
-    cases: list[EvalCase], records: list[RunRecord], done: list[Judgment], judge_model: str
+    cases: list[EvalCase],
+    records: list[RunRecord],
+    done: list[Judgment],
+    judge_model: str,
+    verdicts_per_run: int = 1,
 ) -> list[tuple[EvalCase, RunRecord]]:
     """Runs still to judge: judgeable, and without a usable verdict from this judge + rubric.
 
     So an interrupted judging session resumes, and a changed rubric or judge re-judges all.
+    verdicts_per_run=2 judges each answer once more, to measure the judge's self-consistency.
     """
     by_id = {c.id: c for c in cases}
-    finished = {
+    usable = Counter(
         (j.case_id, j.run)
         for j in done
         if j.passed is not None
         and j.judge_model == judge_model
         and j.rubric_version == RUBRIC_VERSION
-    }
+    )
+    finished = {key for key, n in usable.items() if n >= verdicts_per_run}
     return [
         (by_id[r.case_id], r)
         for r in records

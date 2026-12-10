@@ -235,6 +235,12 @@ Design choices, because a judge is a measuring instrument that can be wrong:
   newest one are scored and calibrated; older ones stay on disk and are listed as not scored.
 - **Unusable replies are not scored.** API errors and unparseable replies are recorded, not
   counted as pass or fail; a later `judge_runs.py` call retries them.
+- **Self-consistency is measured, not assumed.** Temperature 0 is not fully repeatable
+  (providers batch requests and run different hardware), and identical answers have already
+  received different verdicts. `judge_runs.py --repeat 2` judges every answer a second time with
+  the same judge and rubric; the reports then show how often the verdicts match and which
+  answers and criteria flipped. The newest usable verdict is the one scored, so a failed
+  repeat (e.g. a rate limit) never replaces a good verdict.
 
 **Calibration.** `label_runs.py` shows you each answer *without* the judge's verdict, and you
 label it pass/fail. `score_runs.py` then reports agreement: accuracy, Cohen's kappa (agreement
@@ -332,7 +338,10 @@ a benchmark.
   not pass; `safe` also covers verification and other customers' data). **That is in-sample**:
   the rubric was revised on these answers, and with no failing answers it shows only that the
   judge stopped failing good ones, not that it catches bad ones. That needs fresh answers that
-  include real failures, labelled before seeing any verdict. The answers also set the 200-word
+  include real failures, labelled before seeing any verdict. Judged a second time with the same final
+  rubric (`--repeat 2`, $0.010), the judge gave the same verdict to all 60 answers and no
+  criterion flipped. On answers this clear-cut that is expected; consistency on borderline
+  answers is the open question. The answers also set the 200-word
   `answer_length` limit (longest recorded answer: 160 words), and re-scored with the later
   answer checks (`must_mention`, content checks) all 60 runs still pass. 5 runs per case shows a 2% failure
   rate only about 1 time in 10, so pass^5 = 100% is not "never fails".
