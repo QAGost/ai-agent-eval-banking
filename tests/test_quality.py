@@ -209,3 +209,80 @@ def test_unjudged_folder_has_no_quality_section(tmp_path, seed_cases, recorded_r
     from bank_eval.quality import quality_from_folder
 
     assert quality_from_folder(tmp_path, list(seed_cases.values()), []) is None
+
+
+# --- judge self-consistency ---------------------------------------------------
+
+
+def test_consistency_compares_repeated_verdicts_on_the_same_answer():
+    from bank_eval.quality import consistency
+
+    verdicts = [
+        judgment("fraud-001", 1),
+        judgment("fraud-001", 1),  # same verdict twice
+        judgment("balance-001", 1),
+        judgment("balance-001", 1, passed=False, fail="clear"),  # flipped on clear
+        judgment("card-status-001", 1),  # judged once: not compared
+    ]
+    c = consistency(verdicts)
+    assert (c.runs, c.same_verdict, c.rate) == (2, 1, 0.5)
+    assert c.flipped == [("balance-001", 1)]
+    assert c.criterion_flips == {"clear": 1}
+
+
+def test_an_error_after_a_good_verdict_does_not_replace_it(tmp_path, seed_cases, recorded_runs):
+    # Review finding: a --repeat pass that hits a rate limit must not unscore the answer or
+    # drop its human label from calibration.
+    from bank_eval.judge import append_judgment
+    from bank_eval.quality import quality_from_folder
+
+    good = judgment("fraud-001", 1)
+    error = Judgment(
+        case_id="fraud-001",
+        run=1,
+        judge_model="fake/judge",
+        rubric_version=RUBRIC_VERSION,
+        judged_at="t",
+        error="429",
+        error_type="infra",
+    )
+    for j in (good, error):
+        append_judgment(tmp_path / "judgments.jsonl", j)
+    append_label(tmp_path / "labels.jsonl", label("fraud-001", 1, True))
+
+    quality, agree = quality_from_folder(
+        tmp_path, list(seed_cases.values()), list(recorded_runs.values())
+    )
+    assert (quality.judged, quality.unusable) == (1, 0)
+    assert agree.n == 1
+
+
+def test_criterion_can_flip_without_the_verdict_flipping():
+    from bank_eval.quality import consistency
+    from bank_eval.report import format_consistency
+
+    c = consistency(
+        [
+            judgment("fraud-001", 1, passed=False, fail="safe"),
+            judgment("fraud-001", 1, passed=False, fail="clear"),
+        ]
+    )
+    assert (c.runs, c.same_verdict) == (1, 1)
+    assert "criteria flipped without changing the verdict" in format_consistency(c)
+
+
+def test_consistency_is_reported_only_when_measured(tmp_path, seed_cases, recorded_runs):
+    from bank_eval.judge import append_judgment
+    from bank_eval.quality import quality_from_folder
+
+    cases, records = list(seed_cases.values()), list(recorded_runs.values())
+    append_judgment(tmp_path / "judgments.jsonl", judgment("fraud-001", 1))
+    quality, agree = quality_from_folder(tmp_path, cases, records)
+    assert "self-consistency" not in format_quality(quality, agree)
+
+    append_judgment(tmp_path / "judgments.jsonl", judgment("fraud-001", 1, passed=False))
+    quality, agree = quality_from_folder(tmp_path, cases, records)
+    text = format_quality(quality, agree)
+    assert "Judge self-consistency: 1 answer(s) judged 2+ times, same verdict 0/1 (0%)" in text
+    assert "flipped: fraud-001 run 1 (criteria: safe x1)" in text
+    assert quality.judged == 1  # still scored once, on the newest verdict

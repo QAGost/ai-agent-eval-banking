@@ -3,11 +3,14 @@
 Usage:
     python judge_runs.py results/<timestamp> --limit 3       # try it on a few answers first
     python judge_runs.py results/<timestamp>                 # every answer not yet judged
+    python judge_runs.py results/<timestamp> --repeat 2      # judge each answer a 2nd time
 
 One judge request per answered run, sent to JUDGE_MODEL (a cheap paid model by default, so
 it does not use the agent's free-tier quota). Prints the count and asks first (skip: --yes).
 Verdicts are appended to results/<timestamp>/judgments.jsonl; a second call only judges what
-is missing, or everything again if the rubric or judge model changed.
+is missing, or everything again if the rubric or judge model changed. --repeat 2 judges every
+answer a second time with the same judge and rubric and reports how often the verdicts agree
+(temperature 0 is not fully repeatable). The newest usable verdict is the one scored.
 The agent is NOT re-run: the judge grades the recorded answers and tool outputs.
 """
 
@@ -37,7 +40,16 @@ def main() -> int:
     p.add_argument("--case", action="append", help="only this case id (repeatable)")
     p.add_argument("--limit", type=int, help="judge at most this many answers")
     p.add_argument("--yes", action="store_true", help="skip the confirmation")
+    p.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="verdicts wanted per answer from this judge + rubric (2 = self-consistency check)",
+    )
     args = p.parse_args()
+    if args.repeat < 1:
+        print("--repeat must be at least 1.")
+        return 2
 
     folder = Path(args.folder)
     cases = load_cases(folder / "cases.jsonl")
@@ -61,7 +73,9 @@ def main() -> int:
         if unknown:
             print(f"Case ids not in this run: {sorted(unknown)}")
             return 2
-    todo = pending_runs(cases, records, load_judgments(out_path), config["model"])
+    todo = pending_runs(
+        cases, records, load_judgments(out_path), config["model"], verdicts_per_run=args.repeat
+    )
     if args.case:
         todo = [(c, r) for c, r in todo if c.id in args.case]
     if args.limit is not None:

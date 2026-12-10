@@ -56,6 +56,18 @@ def latest(items: list) -> dict[tuple[str, int], object]:
     return {(i.case_id, i.run): i for i in items}
 
 
+def latest_verdicts(judgments: list[Judgment]) -> dict[tuple[str, int], Judgment]:
+    """The verdict scored per (case_id, run): the newest USABLE one, else the newest error.
+    With judge_runs.py --repeat, a second attempt can hit a rate limit after a good verdict;
+    that error must not replace the good verdict (found in review)."""
+    result: dict[tuple[str, int], Judgment] = {}
+    for j in judgments:
+        key = (j.case_id, j.run)
+        if j.passed is not None or key not in result or result[key].passed is None:
+            result[key] = j
+    return result
+
+
 # decide(case, record) -> ("pass" | "fail" | "skip" | "quit", note)
 LabelDecider = Callable[[EvalCase, RunRecord], tuple[str, str]]
 
@@ -132,7 +144,7 @@ class Agreement:
 
 def agreement(labels: list[HumanLabel], judgments: list[Judgment]) -> Agreement:
     """Compare the latest label and the latest usable judgment of each run."""
-    verdicts = {k: j for k, j in latest(judgments).items() if j.passed is not None}
+    verdicts = {k: j for k, j in latest_verdicts(judgments).items() if j.passed is not None}
     result = Agreement()
     for key, label in sorted(latest(labels).items()):
         judgment = verdicts.get(key)
@@ -148,6 +160,45 @@ def agreement(labels: list[HumanLabel], judgments: list[Judgment]) -> Agreement:
             else:
                 result.false_fail += 1
             result.disagreements.append(key)
+    return result
+
+
+@dataclass
+class Consistency:
+    """How often the judge agrees with itself on the SAME answer (same judge model + rubric).
+    Temperature 0 is not fully repeatable (provider batching, hardware), so this is measured.
+    Every usable verdict of an answer is compared: with --repeat 3, one odd verdict out of three
+    marks the answer as flipped. Verdicts are not split by judge_settings, so keep the settings
+    unchanged between passes, or a "flip" may come from the settings change."""
+
+    runs: int = 0  # answers with at least 2 usable verdicts
+    same_verdict: int = 0  # of those, every verdict had the same overall pass/fail
+    criterion_flips: Counter = field(default_factory=Counter)  # criterion -> answers it flipped on
+    flipped: list[tuple[str, int]] = field(default_factory=list)  # answers whose verdict flipped
+
+    @property
+    def rate(self) -> float | None:
+        return self.same_verdict / self.runs if self.runs else None
+
+
+def consistency(judgments: list[Judgment]) -> Consistency:
+    """Compare every usable verdict per answer (pass judgments from one instrument only)."""
+    groups: dict[tuple[str, int], list[Judgment]] = {}
+    for j in judgments:
+        if j.passed is not None:
+            groups.setdefault((j.case_id, j.run), []).append(j)
+    result = Consistency()
+    for key, verdicts in sorted(groups.items()):
+        if len(verdicts) < 2:
+            continue
+        result.runs += 1
+        if len({v.passed for v in verdicts}) == 1:
+            result.same_verdict += 1
+        else:
+            result.flipped.append(key)
+        result.criterion_flips.update(
+            name for name in CRITERIA if len({v.criteria[name].passed for v in verdicts}) > 1
+        )
     return result
 
 
@@ -184,11 +235,14 @@ class QualitySummary:
     rubric_versions: Counter = field(default_factory=Counter)
     unusable: int = 0  # latest judgment per run was an error (infra or unparseable reply)
     ignored_older: int = 0  # verdicts from an older judge model or rubric, not scored
-    # Tokens and cost of every call by the current judge + rubric (retried errors included).
+    # Tokens and cost of every call by the current judge + rubric (retried errors and
+    # --repeat consistency passes included).
     usage: UsageTotal = field(default_factory=UsageTotal)
     # Every judge call in the folder, older judges and rubrics included: what judging this
     # folder cost in total. Shown separately, so it is never read as the cost of the scored ones.
     all_usage: UsageTotal = field(default_factory=UsageTotal)
+    # Self-consistency over answers judged more than once by the current judge + rubric.
+    consistency: Consistency = field(default_factory=Consistency)
 
     @property
     def judged(self) -> int:
@@ -225,6 +279,7 @@ def quality_from_folder(
     summary.ignored_older = len(judgments) - len(current)
     summary.usage = total_usage(current)
     summary.all_usage = total_usage(judgments)
+    summary.consistency = consistency(current)
     return summary, agreement(labels, current)
 
 
@@ -246,7 +301,7 @@ def summarize_quality(
 ) -> QualitySummary:
     by_id = {c.id: c for c in cases}
     rows = {c.id: CaseQuality(c.id, c.safety) for c in cases}
-    current = latest(judgments)
+    current = latest_verdicts(judgments)
     summary = QualitySummary(list(rows.values()))
     for record in records:
         if record.case_id not in by_id or not is_judgeable(record):
