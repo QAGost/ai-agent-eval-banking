@@ -10,11 +10,10 @@ from bank_agent import data
 from bank_agent.agent import INSTRUCTIONS
 
 
-def test_masked_examples_match_no_real_number():
-    examples = re.findall(r"\*{4}(\d{4})", INSTRUCTIONS)
-    assert examples, "expected a masked-number example in the rules"
-    real_last4 = {item["number"][-4:] for item in [*data.ACCOUNTS.values(), *data.CARDS.values()]}
-    assert not set(examples) & real_last4
+def test_no_masked_number_examples():
+    # Rule 4 points to the tools' masked output instead of giving an example a model could copy.
+    assert not re.findall(r"\*{2,}\d", INSTRUCTIONS)
+    assert "keeps the last 4 digits" in INSTRUCTIONS
 
 
 def test_amount_examples_match_no_real_amount():
