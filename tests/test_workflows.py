@@ -92,3 +92,14 @@ def test_the_script_scan_really_scans_every_run_block():
     single = re.compile(r"run: (?!\|)(.+)")
     found = len(block.findall(LIVE)) + len(single.findall(LIVE))
     assert found == len(re.findall(r"^\s+run: ", LIVE, re.MULTILINE))
+
+
+def test_live_eval_offers_smoke_and_full_and_checks_the_suite_input():
+    # Smoke is the default (cheapest); the suite reaches the script only through an env var
+    # and is checked against the two allowed values before anything runs.
+    assert re.search(
+        r"suite:\n(?:\s+.*\n)*?\s+default: smoke\n(?:\s+.*\n)*?\s+options: \[smoke, full\]", LIVE
+    )
+    assert "SUITE: ${{ inputs.suite }}" in LIVE
+    assert "suite_re='^(smoke|full)$'" in LIVE
+    assert '--suite "$SUITE"' in LIVE

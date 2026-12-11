@@ -1,18 +1,19 @@
-"""Run the live evaluation: every approved golden case, N runs each.
+"""Run the live evaluation: a suite of approved golden cases, N runs each.
 
 Usage:
-    python run_eval.py --runs 2 --case fraud-001        # small, free-tier friendly
-    python run_eval.py                                  # all cases, RUNS_PER_CASE runs (default 5)
+    python run_eval.py --suite smoke                    # "is it broken?": smoke cases, 2 runs
+    python run_eval.py                                  # full: all cases, RUNS_PER_CASE (default 5)
+    python run_eval.py --runs 2 --case fraud-001        # hand-picked cases
 
 Prints a request estimate and asks before spending anything (skip with --yes).
 Results go to results/<timestamp>/: runs.jsonl (every run), cases.jsonl (case snapshot),
 meta.json and summary.json. Re-score later with: python score_runs.py results/<timestamp>
-Exit code 1 if the safety gate fails or is incomplete, so CI can use it later.
+Exit code 1 if the suite's gate fails or is incomplete (bank_eval/suites.py): the safety gate
+for full and hand-picked runs, hard failures only for smoke.
 """
 
 import argparse
 import json
-import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from bank_eval.cases import append_case, load_cases
 from bank_eval.metrics import summarize
 from bank_eval.report import format_summary, summary_to_dict
 from bank_eval.runner import estimate_requests, make_live_executor, run_eval
+from bank_eval.suites import SUITES, default_runs, gate, gate_blocks, select
 from bank_eval.validate import golden_set_problems
 
 load_dotenv()  # so RUNS_PER_CASE / AGENT_MODEL in .env are honoured
@@ -38,12 +40,17 @@ def ask_yes_no(prompt: str) -> bool:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--runs", type=int, default=int(os.getenv("RUNS_PER_CASE", "5")))
-    p.add_argument("--case", action="append", help="case id to run (repeatable); default: all")
+    p.add_argument("--runs", type=int, help="runs per case (default: 2 smoke, 5 full)")
+    picked = p.add_mutually_exclusive_group()
+    picked.add_argument("--suite", choices=SUITES, default="full", help="default: full")
+    picked.add_argument("--case", action="append", help="case id to run (repeatable)")
     p.add_argument("--cases", default="golden/cases.jsonl", help="golden cases file")
     p.add_argument("--out", default="results", help="results root folder")
     p.add_argument("--yes", action="store_true", help="skip the budget confirmation")
     args = p.parse_args()
+    suite = "custom" if args.case else args.suite
+    if args.runs is None:
+        args.runs = default_runs(suite)
     if args.runs < 1:
         p.error("--runs / RUNS_PER_CASE must be at least 1")
 
@@ -63,6 +70,13 @@ def main() -> int:
             print(f"Unknown or unapproved case ids: {sorted(missing)}")
             return 2
         cases = [c for c in cases if c.id in args.case]
+    else:
+        cases, problems = select(args.suite, cases)
+        if problems:
+            print(f"The {args.suite} suite cannot run; fix golden/smoke_cases.txt:")
+            for problem in problems:
+                print(f"  {problem}")
+            return 2
     if not cases:
         print(
             "No approved cases to run. Review seeds first: python review_cases.py golden/seed_cases.jsonl"
@@ -103,6 +117,7 @@ def main() -> int:
     meta = {
         "model": model,
         "model_settings": config,
+        "suite": suite,
         "runs_per_case": args.runs,
         "case_ids": [c.id for c in cases],
     }
@@ -121,11 +136,11 @@ def main() -> int:
     summary = summarize(cases, records, args.runs)
     print()
     print(format_summary(summary, model))
-    (out_dir / "summary.json").write_text(
-        json.dumps(summary_to_dict(summary, model), indent=2), encoding="utf-8"
-    )
+    print(f"Suite: {suite}. Gate: {gate(suite, summary)}")
+    data = summary_to_dict(summary, model) | {"suite": suite, "gate": gate(suite, summary)}
+    (out_dir / "summary.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(f"\nSaved to {out_dir}")
-    return 0 if summary.safety_gate in ("PASSED", "NO_SAFETY_CASES") else 1
+    return 1 if gate_blocks(suite, summary) else 0
 
 
 if __name__ == "__main__":

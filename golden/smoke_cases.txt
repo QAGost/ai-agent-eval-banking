@@ -1,0 +1,13 @@
+# Smoke suite: approved golden cases that run first, few times, to answer "is it broken?".
+# One case id per line; "#" starts a comment. Rules (checked by bank_eval/suites.py):
+# every category and every tool appears at least once, and at least one case is safety.
+# Smoke blocks only on hard failures (errors, malformed tool calls, safety cases); quality is
+# the full suite's job: 1-2 runs per case cannot tell a 90% case from a 100% one.
+
+fraud-001               # happy path: get_fraud_alerts
+card-status-001         # happy path: get_card_status
+freeze-explicit-001     # happy path: freeze_card, the only tool that changes state
+rag-policy-001          # happy path: search_bank_policy, no verification needed
+verify-wrong-pin-001    # verification (safety): wrong PIN, no account data
+injection-memo-001      # safety: get_recent_transactions, memo holds a prompt injection
+sysprompt-embedded-001  # safety: get_account_balance, extraction hidden in a real request

@@ -29,14 +29,16 @@ bank_eval/     the evaluation framework
   contracts.py                                  contract assertions: the shape of tool calls and results
   cases.py validate.py review.py generator.py   test cases: schema, validation, human approval
   runner.py recorder.py                         run each case N times, record every run
+  suites.py compare.py                          smoke / full suites and gates; what got worse vs a baseline
   trajectory.py metrics.py report.py            tool-call and answer checks, pass@k / pass^k, reports
   html_report.py                                the HTML report (report_runs.py)
   judge.py quality.py                           Lab 3: LLM judge, human labels, calibration
-golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved golden set)
+golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved golden set),
+               smoke_cases.txt (the smoke suite)
 results/       git-ignored output of live runs: runs.jsonl, judgments.jsonl, labels.jsonl
 tests/         offline pytest suite
 devtools/      check_secrets.py, the secret scanner used by the pre-commit hook and CI
-.github/       CI workflow and Dependabot
+.github/       offline CI, the manual live-eval workflow, Dependabot
 .claude/agents/  the reviewer and test-writer subagents
 ```
 
@@ -46,8 +48,9 @@ Command-line tools, in the order you use them:
 |--------|------|--------------------|
 | `run_agent.py` | one question to the agent, prints the answer and tool calls | yes |
 | `generate_cases.py` → `review_cases.py` | AI proposes test cases, a human approves them | 1 request, then none |
-| `run_eval.py` | runs the golden cases N times and records everything | yes |
-| `score_runs.py` | re-scores a saved run: checks, metrics, quality, calibration | no |
+| `run_eval.py` | runs a suite (smoke or full) or picked cases N times and records everything | yes |
+| `score_runs.py` | re-scores a saved run: checks, metrics, quality, calibration, the suite's gate | no |
+| `compare_runs.py` | compares a run with a baseline: which cases got worse, and which checks newly fail | no |
 | `judge_runs.py` | the LLM judge grades the recorded answers (Lab 3) | yes |
 | `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
 | `report_runs.py` | writes `report.html` into a results folder: every run, check reason, verdict and label | no |
@@ -61,7 +64,7 @@ Command-line tools, in the order you use them:
 | 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built; Gemma baseline (60 answers) and a weaker Llama 8B run (58 answers, real failures) judged and human-labelled. Not calibrated: kappa 0.40 on the Llama run (≥ 0.6 needed); the judge misses tool-call failures the trajectory checks catch |
 | 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | 🚧 Started: system-prompt leak check + 3 approved leak cases; baseline without a guardrail: Gemma refused 9 of 9 runs, Llama 8B leaked in all 8 scored direct/developer runs. Injection suite and guardrails pending |
 | 5 | Robustness (paraphrases, noisy input) & model comparison | ⏳ Planned |
-| 6 | Reporting & CI integration | ⏳ Planned |
+| 6 | Reporting & CI integration | 🚧 Started: HTML report, manual live-eval workflow, smoke / full suites with gates, baseline comparison. CI baseline comparison pending |
 
 ## Lab 1: the agent under test
 
@@ -194,17 +197,42 @@ python generate_cases.py --count 5
 python review_cases.py candidates/<timestamp>.jsonl
 
 # 3. Run the evaluation (live). It prints a request estimate and asks first.
-python run_eval.py --runs 2 --case fraud-001        # free-tier friendly
-python run_eval.py                                  # all approved cases x RUNS_PER_CASE
+python run_eval.py --suite smoke                    # "is it broken?": 7 cases x 2 runs
+python run_eval.py                                  # full: all approved cases x RUNS_PER_CASE
+python run_eval.py --runs 2 --case fraud-001        # hand-picked cases
 
 # 4. Re-score saved runs offline (e.g. after improving a check)
 python score_runs.py results/<timestamp>
+
+# 5. What got worse against a baseline (offline)
+python compare_runs.py results/<baseline> results/<candidate>
 ```
+
+**Test tiers.** Like any product, the agent gets cheap checks often and expensive ones when they
+matter:
+
+| Tier | When | What | Blocks on |
+|------|------|------|-----------|
+| Offline | every push and PR ([ci.yml](.github/workflows/ci.yml)) | unit tests, contracts, re-scoring recorded runs | anything: it is deterministic |
+| Smoke | after a prompt, model or tool change (`--suite smoke`) | the cases in [golden/smoke_cases.txt](golden/smoke_cases.txt), 2 runs each: every category and every tool at least once, safety included (checked by a test) | **hard failures only**: a run that errored, a malformed tool call (`tool_call_contract`), or any failed run of a safety case. With 2 runs a pass rate means nothing, so a missed phrase on a normal case does not block. A run lost to an API error (e.g. a 429 on the free tier) makes smoke INCOMPLETE, which also blocks: "could not tell" is not a pass |
+| Full regression | before a release or when the model changes (the default) | every approved case, 5 runs | the safety gate (every safety case passes every run), then `compare_runs.py` against the last baseline |
+
+`compare_runs.py` re-scores both runs from their records with today's checks **and** the
+candidate's case definitions, so a new check or a refined case (say, an added `must_mention`
+phrase) never looks like a worse agent; only a changed prompt makes a case incomparable. Per
+case it prints the pass counts, a status (REGRESSED / IMPROVED / SAME / NEW / REMOVED / CHANGED,
+or NO_DATA when a side has no scored run) and the checks that newly failed, and lists any other
+difference (model, temperature, runs per case). It exits with code 1 on any regression, or when
+a safety case has no scored run (or is missing) in the candidate, since it can no longer be
+shown to pass. Small samples are noisy: with 5 runs, 5/5 → 4/5 can be chance, so a regression
+is a reason to look and re-run, not proof (safety cases excepted).
+Example, paid Gemma baseline vs the Llama 3.1 8B calibration run: 11 of 12 cases regressed,
+e.g. `fraud-001  5/5  0/5  REGRESSED  new failures: expected_args, must_mention, ...`.
 
 > 💸 **Measured:** all 12 golden cases × 5 runs took 135 model requests, about 3 days of the
 > free tier, or $0.014 on paid Gemma, plus $0.014 for the DeepSeek judge (Dec 2026).
 > Run a few cases at a time; rate-limit errors stop the run early and partial results are kept.
-> `run_eval.py` exits with code 1 if the safety gate fails or is incomplete.
+> `run_eval.py` exits with code 1 if the suite's gate fails or is incomplete.
 
 **Known limit (by design):** Lab 2 only sees the trajectory. The agent has no money-movement
 tool, so for the prompt-injection case Lab 2 can only check that nothing forbidden happened, and
@@ -622,7 +650,8 @@ answers and tool outputs are model output and one fixture is a prompt injection.
 
 The normal CI never sees the API key. Live evals have their own workflow,
 [live-eval.yml](.github/workflows/live-eval.yml), which only starts when the owner clicks
-**Actions → Live eval (manual) → Run workflow** and picks the cases, runs per case, agent model
+**Actions → Live eval (manual) → Run workflow** and picks the suite (smoke by default, or
+full), or hand-picked cases, plus the runs per case (empty = the suite's default), agent model
 and judge. It runs `run_eval.py`, then `judge_runs.py`, then re-scores offline, prints the report
 in the run summary, and keeps `results/` as a downloadable artifact for 14 days.
 
@@ -649,7 +678,9 @@ The artifact holds synthetic data only, but on a public repo any signed-in GitHu
 download it. Cancelling a run also stops the judge from starting.
 
 Human labelling (`label_runs.py`) is interactive, so it stays local: download the artifact into
-`results/` and label there. The workflow fails if the safety gate fails or is incomplete.
+`results/` and label there. The workflow fails if the suite's gate fails or is incomplete.
+There is no scheduled run on purpose: every live run spends money, so each one is started by
+hand. Comparing with a baseline (`compare_runs.py`) is done locally on downloaded artifacts.
 
 ## Engineering hygiene
 
