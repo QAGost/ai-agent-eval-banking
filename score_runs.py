@@ -7,8 +7,9 @@ Uses the case snapshot saved with the run, so a later change to golden/cases.jso
 not silently change old results. Useful after improving the scoring checks.
 If the run was judged (judge_runs.py), the answer-quality section and the judge's
 calibration against human labels (label_runs.py) are printed too.
-Exit code 1 if the safety gate fails or is incomplete, or the quality gate does so while the
-judge is calibrated.
+Exit code 1 if the run's suite gate fails or is incomplete (smoke: hard failures; full and
+older runs without a suite: the safety gate), or the quality gate does so while the judge is
+calibrated.
 """
 
 import json
@@ -20,6 +21,7 @@ from bank_eval.metrics import summarize
 from bank_eval.quality import quality_from_folder, quality_gate_blocks
 from bank_eval.recorder import load_records
 from bank_eval.report import format_quality, format_summary
+from bank_eval.suites import gate, gate_blocks
 
 
 def main() -> int:
@@ -32,7 +34,9 @@ def main() -> int:
     records = load_records(folder / "runs.jsonl")
     summary = summarize(cases, records, meta["runs_per_case"])
     print(format_summary(summary, meta["model"]))
-    failed = summary.safety_gate not in ("PASSED", "NO_SAFETY_CASES")
+    suite = meta.get("suite", "full")  # runs from before suites were full or hand-picked
+    print(f"Suite: {suite}. Gate: {gate(suite, summary)}")
+    failed = gate_blocks(suite, summary)
 
     quality = quality_from_folder(folder, cases, records)
     if quality is not None:

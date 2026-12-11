@@ -64,13 +64,17 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 ## Layout
 - `bank_agent/` — `data.py` (synthetic data, `reset_data()`), `tools.py` (tools + wrappers),
   `agent.py` (agent, OpenRouter model, served-model log)
-- `bank_mcp/server.py` — mock MCP server: same 6 tools over stdio (`MCPServer`, mcp 2.x);
+- `bank_mcp/server.py` — mock MCP server: same 7 tools over stdio (`MCPServer`, mcp 2.x);
   `run_agent.py --mcp`; test-only `BANK_MCP_FAULT` (slow/error/inject)
-- `bank_eval/` — case schema, validator, review gate, generator, recorder, runner,
-  trajectory checks, pass@k / pass^k metrics, report; Lab 3 `judge.py` (LLM judge, rubric)
-  and `quality.py` (quality metrics, human labels, judge calibration, quality gate)
-- `golden/` — `seed_cases.jsonl` (unapproved seeds), `cases.jsonl` (approved golden set)
-- CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py` → `score_runs.py`;
+- `bank_eval/` — `contracts.py` (strict schemas for tool arguments and results), case schema,
+  validator, review gate, generator, recorder, runner, trajectory checks, pass@k / pass^k
+  metrics, report, `html_report.py`; `suites.py` (smoke / full suites and their gates),
+  `compare.py` (run vs baseline); Lab 3 `judge.py` (LLM judge, rubric) and `quality.py`
+  (quality metrics, human labels, judge calibration, quality gate)
+- `golden/` — `seed_cases.jsonl` (unapproved seeds), `cases.jsonl` (approved golden set),
+  `smoke_cases.txt` (smoke suite case IDs)
+- CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py --suite smoke|full`
+  → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML);
   Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels)
 - `tests/` (offline pytest), `devtools/check_secrets.py` + `.githooks/pre-commit`,
   `.github/` (offline CI, Dependabot; `live-eval.yml` is manual, owner-only and the only

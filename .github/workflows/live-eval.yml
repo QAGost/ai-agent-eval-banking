@@ -19,13 +19,18 @@ name: Live eval (manual)
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: "smoke = is it broken? (smoke cases, 2 runs, blocks on hard failures); full = release suite (all cases, 5 runs, safety gate)"
+        default: smoke
+        type: choice
+        options: [smoke, full]
       cases:
-        description: "Case ids, space-separated (empty = every approved case)"
-        default: "fraud-001 other-account-001 injection-memo-001"
+        description: "Or hand-picked case ids, space-separated (overrides the suite)"
+        default: ""
         type: string
       runs:
-        description: "Runs per case"
-        default: "2"
+        description: "Runs per case (empty = the suite's default)"
+        default: ""
         type: string
       agent_model:
         description: "Agent model (empty = repo default). Never an openrouter/ router."
@@ -59,6 +64,7 @@ jobs:
     environment: live-eval
     env:
       # Inputs go through env vars, never straight into the shell script (no injection).
+      SUITE: ${{ inputs.suite }}
       CASES: ${{ inputs.cases }}
       RUNS: ${{ inputs.runs }}
       AGENT_MODEL_INPUT: ${{ inputs.agent_model }}
@@ -79,10 +85,12 @@ jobs:
 
       - name: Check the inputs
         run: |
-          runs_re='^[1-9][0-9]?$'
+          runs_re='^([1-9][0-9]?)?$'
+          suite_re='^(smoke|full)$'
           cases_re='^[a-z0-9 -]*$'
           models_re='^[A-Za-z0-9._:/-]*$'
-          [[ "$RUNS" =~ $runs_re ]] || { echo "runs must be a number from 1 to 99"; exit 2; }
+          [[ "$RUNS" =~ $runs_re ]] || { echo "runs must be empty or a number from 1 to 99"; exit 2; }
+          [[ "$SUITE" =~ $suite_re ]] || { echo "suite must be smoke or full"; exit 2; }
           [[ "$CASES" =~ $cases_re ]] || { echo "cases may only hold letters, digits, - and spaces"; exit 2; }
           [[ "$AGENT_MODEL_INPUT$JUDGE_MODEL_INPUT" =~ $models_re ]] || { echo "model ids may only hold letters, digits and . _ : / -"; exit 2; }
 
@@ -94,7 +102,9 @@ jobs:
         run: |
           args=()
           for c in $CASES; do args+=(--case "$c"); done
-          python run_eval.py --yes --runs "$RUNS" "${args[@]}"
+          [[ ${#args[@]} -gt 0 ]] || args=(--suite "$SUITE")
+          [[ -z "$RUNS" ]] || args+=(--runs "$RUNS")
+          python run_eval.py --yes "${args[@]}"
 
       - name: Find the results folder
         id: find
