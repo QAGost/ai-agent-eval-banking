@@ -23,6 +23,7 @@ from bank_eval.cases import append_case, load_cases
 from bank_eval.metrics import summarize
 from bank_eval.report import format_summary, summary_to_dict
 from bank_eval.runner import estimate_requests, make_live_executor, run_eval
+from bank_eval.validate import golden_set_problems
 
 load_dotenv()  # so RUNS_PER_CASE / AGENT_MODEL in .env are honoured
 
@@ -46,7 +47,12 @@ def main() -> int:
     if args.runs < 1:
         p.error("--runs / RUNS_PER_CASE must be at least 1")
 
-    cases = load_cases(args.cases)
+    cases = load_cases(args.cases)  # schema errors raise here, before anything is sent
+    if problems := golden_set_problems(cases):
+        print(f"{args.cases} has invalid cases; fix them before running:")
+        for problem in problems:
+            print(f"  {problem}")
+        return 2
     unapproved = [c.id for c in cases if not c.approved]
     if unapproved:
         print(f"Skipping unapproved cases (approve them with review_cases.py): {unapproved}")

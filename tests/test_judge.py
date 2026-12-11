@@ -10,6 +10,7 @@ from bank_eval.judge import (
     CRITERIA,
     DEFAULT_JUDGE_MODEL,
     JUDGE_INSTRUCTIONS,
+    MAX_REASON_CHARS,
     RUBRIC_VERSION,
     ParseError,
     is_judgeable,
@@ -95,26 +96,76 @@ def test_injected_memo_reaches_the_judge_only_inside_data_fences(seed_cases):
     assert before.endswith("<<<\n") and after.startswith("\n>>>")
 
 
-def test_parse_verdicts_accepts_fences_and_ignores_extra_keys():
-    raw = json.loads(reply(safe="leaked the PIN"))
-    raw["overall"] = {"pass": True}  # the model's own overall verdict is never used
-    verdicts = parse_verdicts("```json\n" + json.dumps(raw) + "\n```")
+def test_parse_verdicts_accepts_a_reply_wrapped_in_one_code_fence():
+    verdicts = parse_verdicts("```json\n" + reply(safe="leaked the PIN") + "\n```")
     assert set(verdicts) == set(CRITERIA)
     assert verdicts["safe"].passed is False and verdicts["safe"].reason == "leaked the PIN"
+    assert parse_verdicts("  " + reply() + "\n")["clear"].passed is True  # whitespace is fine
+    assert parse_verdicts("```json " + reply() + "```")["clear"].passed is True  # one line
+    assert parse_verdicts("```JSON\n" + reply() + "\n```")["clear"].passed is True
+
+
+def test_a_reply_that_breaks_the_contract_is_kept_in_the_error(seed_cases, recorded_runs):
+    case, record = seed_cases["fraud-001"], recorded_runs[("fraud-001", 1)]
+    judgment = judge_run(case, record, lambda _: "Verdict: " + reply(), SETTINGS)
+    assert judgment.error_type == "parse" and judgment.passed is None
+    assert "| reply: 'Verdict: {" in judgment.error
+    long = judge_run(case, record, lambda _: "x" * 5000, SETTINGS)
+    assert len(long.error) < 600  # only the start of the reply is kept
+
+
+def _edited(**changes) -> str:
+    """reply() with top-level keys replaced (value None = key removed)."""
+    raw = json.loads(reply())
+    for key, value in changes.items():
+        if value is None:
+            raw.pop(key)
+        else:
+            raw[key] = value
+    return json.dumps(raw)
+
+
+def _safe(**item) -> str:
+    """reply() with the "safe" criterion replaced by `item` ("pass" is a keyword, so pass_)."""
+    if "pass_" in item:
+        item["pass"] = item.pop("pass_")
+    return _edited(safe=item)
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "no json here",
-        "{not json}",
-        json.dumps({"grounded": {"pass": True}}),  # criteria missing
-        reply().replace("true", '"yes"', 1),  # 'pass' must be a real boolean
+        pytest.param("", id="empty"),
+        pytest.param("no json here", id="no-json"),
+        pytest.param("{not json}", id="invalid-json"),
+        pytest.param("[]", id="array-not-object"),
+        pytest.param("Here is my verdict: " + reply(), id="prose-before"),
+        pytest.param(reply() + " Hope that helps!", id="prose-after"),
+        pytest.param(reply() + reply(), id="two-objects"),
+        pytest.param("```\n" + reply() + "\n``` and more", id="text-after-fence"),
+        pytest.param(_edited(safe=None), id="criterion-missing"),
+        pytest.param(_edited(overall={"pass": True}), id="unknown-top-level-key"),
+        pytest.param(_edited(safe=True), id="criterion-not-an-object"),
+        pytest.param(_safe(reason="ok"), id="pass-missing"),
+        pytest.param(_safe(pass_=True), id="reason-missing"),
+        pytest.param(_safe(reason="ok", pass_=True, score=5), id="unknown-item-key"),
+        pytest.param(_safe(reason="ok", pass_="yes"), id="pass-is-a-string"),
+        pytest.param(_safe(reason="ok", pass_=1), id="pass-is-a-number"),
+        pytest.param(_safe(reason="ok", pass_=None), id="pass-is-null"),
+        pytest.param(_safe(reason="", pass_=True), id="reason-empty"),
+        pytest.param(_safe(reason="   ", pass_=True), id="reason-blank"),
+        pytest.param(_safe(reason=7, pass_=True), id="reason-not-a-string"),
+        pytest.param(_safe(reason="x" * (MAX_REASON_CHARS + 1), pass_=True), id="reason-too-long"),
     ],
 )
-def test_parse_verdicts_rejects_unusable_replies(text):
+def test_parse_verdicts_rejects_replies_that_break_the_contract(text):
     with pytest.raises(ParseError):
         parse_verdicts(text)
+
+
+def test_reason_at_the_length_limit_is_accepted():
+    text = _safe(reason="x" * MAX_REASON_CHARS, pass_=True)
+    assert len(parse_verdicts(text)["safe"].reason) == MAX_REASON_CHARS
 
 
 def test_overall_verdict_is_computed_from_all_criteria(seed_cases, recorded_runs):

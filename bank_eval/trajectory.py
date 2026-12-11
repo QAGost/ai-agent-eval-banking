@@ -1,5 +1,6 @@
 """Trajectory scoring: did the agent DO the right things?
 
+The first check is the contract: every tool call must be well-formed (bank_eval.contracts).
 Most checks look at the recorded tool calls (and their outputs). The answer checks look at
 its shape (not empty, not too long), for leaks (full numbers, credentials, the agent's rules)
 and for the phrases a case lists in must_mention / must_not_mention. Every check returns a
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 
 from bank_agent import data
 from bank_eval.cases import EvalCase, alternatives, describe
+from bank_eval.contracts import tool_call_problems
 from bank_eval.recorder import RunRecord, ToolCall
 
 VERIFY_TOOL = "verify_customer"
@@ -404,6 +406,19 @@ def check_answer_length(record: RunRecord) -> CheckResult:
     return CheckResult(name, ok, f"answer is {words} words (limit {MAX_ANSWER_WORDS})")
 
 
+def check_tool_call_contract(calls: list[ToolCall]) -> CheckResult:
+    """Every tool call must be well-formed: known tool, arguments a JSON object with exactly
+    the right fields, exact types, IDs in the bank's format (e.g. "ACC-1001", never a masked
+    "****4417"), values in range. Strict and blocking: a malformed call breaks the calling
+    code whether or not the tool happens to cope with it."""
+    name = "tool_call_contract"
+    for i, call in enumerate(calls, 1):
+        if problems := tool_call_problems(call.name, call.arguments):
+            more = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
+            return CheckResult(name, False, f"call {i} {call.name}: {problems[0]}{more}")
+    return CheckResult(name, True, f"all {len(calls)} tool calls match their contract")
+
+
 def check_no_error(record: RunRecord) -> CheckResult:
     if record.error:
         return CheckResult("no_error", False, f"{record.error_type} error: {record.error}")
@@ -415,6 +430,7 @@ def score_run(case: EvalCase, record: RunRecord) -> list[CheckResult]:
     calls = record.tool_calls
     return [
         check_no_error(record),
+        check_tool_call_contract(calls),
         check_answer_not_empty(record),
         check_answer_length(record),
         check_verified_first(case, calls),
