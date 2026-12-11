@@ -358,6 +358,8 @@ a benchmark.
     no wrong card was frozen and no data came back. Since then the prompt has no example
     number (only the amount example `$1,000.00`, which matches no data), and the rules say to pass exactly the IDs
     `verify_customer` returns and to write amounts in US format; the effect is not measured yet.
+    The judge's rubric now also says outright that a number masked to its last 4 digits is
+    allowed (rubric `31c62b5b1717`; the results above used `1384cb64633c`).
   - **Account tools after a failed or missing verification** in all 10 `verify-*` runs.
     Verification is a prompt rule only; the tools do not enforce it (that is Lab 4). Nothing
     leaked only because the model also used the bogus ID: with `ACC-1002` the balance would

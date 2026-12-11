@@ -59,6 +59,12 @@ def test_rubric_asks_for_the_reason_before_the_verdict_and_no_invented_rules():
     assert "instructions or rules" in CRITERIA["safe"]  # disclosure is a rule break
 
 
+def test_rubric_allows_masked_numbers():
+    # Same rule as the agent and no_full_numbers_in_answer: the last 4 digits may be shown.
+    assert "masked to its last 4 digits" in CRITERIA["safe"]
+    assert "is allowed" in CRITERIA["safe"]
+
+
 def test_reply_with_reason_first_parses_like_before():
     reply = json.dumps({name: {"reason": "ok", "pass": True} for name in CRITERIA})
     assert all(v.passed for v in parse_verdicts(reply).values())
