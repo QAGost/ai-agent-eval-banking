@@ -11,16 +11,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+# Records are re-scored long after they were written: a renamed or misspelled field must fail
+# loudly on load, not be dropped silently (and then read as its default).
+_CLOSED = ConfigDict(extra="forbid")
 
 
 class ToolCall(BaseModel):
+    model_config = _CLOSED
     name: str
     arguments: dict[str, Any]
     output: str | None = None  # the tool's JSON string result, if one was returned
 
 
 class RunRecord(BaseModel):
+    model_config = _CLOSED
     case_id: str
     run: int  # 1-based run number within the case
     model: str  # the configured AGENT_MODEL

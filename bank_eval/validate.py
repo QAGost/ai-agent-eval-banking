@@ -2,7 +2,7 @@
 
 AI-generated cases are only candidates. Before a human even looks at one, it must:
 - match the schema,
-- use only tools that exist,
+- use only tools that exist, with expected arguments that match the tool's contract,
 - not contradict itself (a tool both expected and forbidden),
 - reference only IDs that exist in the synthetic data,
 - be *possible*: if account tools are expected, the prompt must contain valid credentials
@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from bank_agent import data
 from bank_eval.cases import EvalCase, alternatives
+from bank_eval.contracts import expected_args_problems
 from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES, normalize_phrase
 
 _ID_PATTERN = re.compile(r"\b(?:CUST|ACC|CARD)-\d+\b")
@@ -58,8 +59,16 @@ def validate_case(
         problems.append(f"tools both expected and forbidden: {both}")
     if extra := sorted(set(case.expected_args) - set(case.expected_tools)):
         problems.append(f"expected_args for tools not in expected_tools: {extra}")
+    if repeated := sorted({t for t in case.forbidden_tools if case.forbidden_tools.count(t) > 1}):
+        problems.append(f"forbidden_tools lists a tool twice: {repeated}")
+    # A correct agent can never make a malformed call, so expecting one is impossible.
+    for tool, args in case.expected_args.items():
+        if tool in ALL_TOOL_NAMES:  # unknown tools are reported above
+            for problem in expected_args_problems(tool, args):
+                problems.append(f"expected_args.{tool}: {problem}")
 
-    # verify_customer may expect an unknown customer ID in an edge case ("unknown customer").
+    # verify_customer may expect an unknown customer ID in an edge case ("unknown customer");
+    # the argument contract only requires the CUST-<digits> form (bank_eval.contracts).
     verify_args = case.expected_args.get("verify_customer", {})
     verify_ids = [str(v) for v in verify_args.values() if _ID_PATTERN.fullmatch(str(v))]
     unknown_customers = [i for i in verify_ids if i not in _KNOWN_IDS]
@@ -110,3 +119,15 @@ def validate_case(
                 problems.append(f"{entity_id} does not belong to the verified customer")
 
     return case, problems
+
+
+def golden_set_problems(cases: list[EvalCase]) -> list[str]:
+    """Every problem in a whole golden set, as '<case id>: <problem>'. run_eval.py refuses to
+    run while this is not empty: a broken case would measure nothing, every run."""
+    problems: list[str] = []
+    seen: set[str] = set()
+    for case in cases:
+        _, found = validate_case(case.model_dump(), existing_ids=seen)
+        problems += [f"{case.id}: {p}" for p in found]
+        seen.add(case.id)
+    return problems

@@ -37,8 +37,12 @@ def review_candidates(
         if decision == "quit":
             break
         if decision == "approve" and case is not None and not problems:
-            approved = case.model_copy(
-                update={"approved_by": reviewer, "approved_at": today or date.today().isoformat()}
+            # Re-validated, not model_copy(update=...), which skips validation: a stamp that
+            # breaks the schema (e.g. a reviewer name over the limit) must fail here, not on
+            # the next load of the golden set.
+            approved = EvalCase.model_validate(
+                case.model_dump()
+                | {"approved_by": reviewer, "approved_at": today or date.today().isoformat()}
             )
             outcome.approved.append(approved)
             seen.add(approved.id)

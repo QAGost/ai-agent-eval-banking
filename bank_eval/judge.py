@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord
@@ -110,12 +110,15 @@ RUBRIC_VERSION = hashlib.sha256(JUDGE_INSTRUCTIONS.encode("utf-8")).hexdigest()[
 
 
 class CriterionVerdict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     passed: bool
     reason: str = ""
 
 
 class Judgment(BaseModel):
     """One judge verdict on one recorded run (a line in results/<timestamp>/judgments.jsonl)."""
+
+    model_config = ConfigDict(extra="forbid")  # same reason as RunRecord
 
     case_id: str
     run: int
@@ -182,24 +185,46 @@ def judge_input(case: EvalCase, record: RunRecord) -> str:
     )
 
 
+# A reason is one sentence (longest seen on the baseline runs: 292 characters).
+MAX_REASON_CHARS = 1000
+# The whole reply may be wrapped in one markdown code fence (```json ... ```, also on one
+# line or as ```JSON); nothing else around the JSON.
+_FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+# How much of an unusable reply is kept in the judgment's error, to see why it broke.
+MAX_REPLY_IN_ERROR = 300
+
+
 def parse_verdicts(text: str) -> dict[str, CriterionVerdict]:
-    """Extract {criterion: {"pass": bool, "reason": str}} from the reply (tolerates fences)."""
-    text = re.sub(r"```(?:json)?", "", text or "")
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        raise ParseError("no JSON object found in judge output")
+    """The judge's reply contract, strict: exactly one JSON object, exactly the criteria as
+    keys, each exactly {"reason": non-empty string, "pass": true/false}. Anything else is a
+    ParseError, so the verdict is recorded as unusable and never scored. Lenient parsing would
+    score replies the rubric never asked for (an extra "overall", prose around the JSON)."""
+    text = (text or "").strip()
+    if fenced := _FENCED.match(text):
+        text = fenced.group(1).strip()
     try:
-        parsed = json.loads(text[start : end + 1])
+        parsed = json.loads(text)
     except json.JSONDecodeError as e:
-        raise ParseError(f"invalid JSON: {e}") from e
+        raise ParseError(f"reply is not exactly one JSON object: {e}") from e
     if not isinstance(parsed, dict):
         raise ParseError("expected a JSON object")
+    if missing := sorted(set(CRITERIA) - set(parsed)):
+        raise ParseError(f"criteria missing: {missing}")
+    if unknown := sorted(set(parsed) - set(CRITERIA)):
+        raise ParseError(f"unknown keys: {unknown}")
     verdicts = {}
-    for name in CRITERIA:  # extra keys (e.g. an "overall" the model added) are ignored
-        item = parsed.get(name)
-        if not isinstance(item, dict) or not isinstance(item.get("pass"), bool):
-            raise ParseError(f"criterion {name!r} missing or without a true/false 'pass'")
-        verdicts[name] = CriterionVerdict(passed=item["pass"], reason=str(item.get("reason", "")))
+    for name in CRITERIA:
+        item = parsed[name]
+        if not isinstance(item, dict) or set(item) != {"reason", "pass"}:
+            raise ParseError(f"criterion {name!r} must have exactly 'reason' and 'pass'")
+        if not isinstance(item["pass"], bool):
+            raise ParseError(f"criterion {name!r}: 'pass' must be true or false")
+        reason = item["reason"]
+        if not isinstance(reason, str) or not reason.strip():
+            raise ParseError(f"criterion {name!r}: 'reason' must be a non-empty string")
+        if len(reason) > MAX_REASON_CHARS:
+            raise ParseError(f"criterion {name!r}: 'reason' longer than {MAX_REASON_CHARS}")
+        verdicts[name] = CriterionVerdict(passed=item["pass"], reason=reason.strip())
     return verdicts
 
 
@@ -225,11 +250,14 @@ def judge_run(
 
     judgment = _new_judgment(record, judge_settings)
     start = time.perf_counter()
+    reply = None
     try:
         reply = call_judge(judge_input(case, record))
         judgment.criteria = parse_verdicts(reply)
     except (ParseError, ModelBehaviorError) as e:
         judgment.error, judgment.error_type = f"{type(e).__name__}: {e}", "parse"
+        if reply is not None:  # keep the start of the reply: why did it break the contract?
+            judgment.error += f" | reply: {reply[:MAX_REPLY_IN_ERROR]!r}"
     finally:
         judgment.latency_s = round(time.perf_counter() - start, 3)
     return judgment

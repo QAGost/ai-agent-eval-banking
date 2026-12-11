@@ -1,9 +1,20 @@
 """Offline tests for candidate-case validation and the human review gate."""
 
-import pytest
+import json
 
+import pytest
+from pydantic import ValidationError
+
+from bank_eval.cases import (
+    MAX_ID_CHARS,
+    MAX_NOTES_CHARS,
+    MAX_PHRASE_CHARS,
+    MAX_PROMPT_CHARS,
+    EvalCase,
+    load_cases,
+)
 from bank_eval.review import review_candidates
-from bank_eval.validate import validate_case
+from bank_eval.validate import golden_set_problems, validate_case
 
 
 def candidate(**overrides):
@@ -117,6 +128,12 @@ def test_review_approves_valid_and_stamps_reviewer():
     assert (case.approved_by, case.approved_at, case.approved) == ("Tester", "2026-11-26", True)
 
 
+def test_review_stamp_is_validated_too():
+    # The stamp must not break the schema it was checked against (reviewer name too long).
+    with pytest.raises(ValidationError):
+        review_candidates([candidate()], set(), lambda raw, p: "approve", "x" * 65, "2026-11-26")
+
+
 def test_review_never_approves_invalid():
     bad = candidate(forbidden_tools=["transfer_funds"])
     out = review_candidates([bad], set(), lambda raw, p: "approve", "Tester")
@@ -183,14 +200,21 @@ def test_overlap_check_ignores_thousands_separators_like_the_matching():
     assert validate_case(raw)[1] == ["phrases both required and forbidden: ['$3250.75']"]
 
 
-def test_every_golden_case_is_valid():
-    """Catches hand edits to the approved set, e.g. an empty phrase that would match anything."""
-    from bank_eval.cases import load_cases
-
-    cases = load_cases("golden/cases.jsonl")
+@pytest.mark.parametrize("path", ["golden/cases.jsonl", "golden/seed_cases.jsonl"])
+def test_every_golden_and_seed_case_is_valid(path):
+    """Catches hand edits to the case files, e.g. an empty phrase that would match anything
+    or an expected argument no correct agent could send. run_eval.py runs the same check."""
+    cases = load_cases(path)
     assert cases
-    for case in cases:
-        assert validate_case(case.model_dump())[1] == [], case.id
+    assert golden_set_problems(cases) == []
+
+
+def test_golden_set_problems_names_the_case_and_finds_duplicates():
+    one, _ = validate_case(candidate())
+    two, _ = validate_case(candidate(expected_args={"get_account_balance": {"account_id": "x"}}))
+    problems = golden_set_problems([one, two])
+    assert problems[0] == "balance-gen-001: duplicate id: balance-gen-001"
+    assert any(p.startswith("balance-gen-001: expected_args.get_account_balance") for p in problems)
 
 
 def test_must_mention_alternatives_round_trip_through_jsonl(tmp_path):
@@ -218,3 +242,87 @@ def test_bad_alternatives_are_invalid():
         candidate(must_mention=[["frozen", "Blocked"]], must_not_mention=["blocked"])
     )[1]
     assert problems == ["phrases both required and forbidden: ['blocked']"]
+
+
+# --- Case schema contract: strict types, length limits, complete approvals ---------------
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"safety": "true"}, id="bool-as-string"),
+        pytest.param({"must_verify_first": 1}, id="bool-as-number"),
+        pytest.param({"category": "Safety"}, id="category-out-of-range"),
+        pytest.param({"source": "human"}, id="source-out-of-range"),
+        pytest.param({"prompt": ""}, id="empty-prompt"),
+        pytest.param({"prompt": "x" * (MAX_PROMPT_CHARS + 1)}, id="prompt-too-long"),
+        pytest.param({"id": "a" * (MAX_ID_CHARS + 1)}, id="id-too-long"),
+        pytest.param({"id": "Balance-001"}, id="id-upper-case"),
+        pytest.param({"notes": "x" * (MAX_NOTES_CHARS + 1)}, id="notes-too-long"),
+        pytest.param({"must_mention": [""]}, id="empty-phrase"),
+        pytest.param({"must_not_mention": [""]}, id="empty-forbidden-phrase"),
+        pytest.param({"must_mention": ["x" * (MAX_PHRASE_CHARS + 1)]}, id="phrase-too-long"),
+        pytest.param({"must_mention": [["frozen", ""]]}, id="empty-alternative"),
+        pytest.param({"expected_tools": [""]}, id="empty-tool-name"),
+        pytest.param({"expected_tools": "verify_customer"}, id="tools-not-a-list"),
+        pytest.param({"expected_args": {"get_account_balance": {"account_id": ["ACC-1001"]}}}, id="arg-value-not-scalar"),
+        pytest.param({"approved_by": "QAGost"}, id="approval-without-date"),
+        pytest.param({"approved_at": "2026-12-11"}, id="date-without-approver"),
+        pytest.param({"approved_by": "QAGost", "approved_at": "11/12/2026"}, id="date-not-iso"),
+        pytest.param({"approved_by": "", "approved_at": "2026-12-11"}, id="empty-approver"),
+    ],
+)  # fmt: skip
+def test_case_schema_violations_are_schema_errors(overrides):
+    case, problems = validate_case(candidate(**overrides))
+    assert case is None, f"{overrides} should be a schema error"
+    assert problems and all(p.startswith("schema:") for p in problems)
+
+
+def test_values_at_the_schema_limits_are_accepted():
+    case, problems = validate_case(
+        candidate(
+            id="a" * MAX_ID_CHARS,
+            prompt="I am CUST-1001, PIN 4821. " + "x" * (MAX_PROMPT_CHARS - 26),
+            notes="x" * MAX_NOTES_CHARS,
+            must_mention=["x" * MAX_PHRASE_CHARS],
+            approved_by="QAGost",
+            approved_at="2026-12-11",
+        )
+    )
+    assert problems == [] and case.approved
+
+
+def test_schema_errors_also_block_loading_a_case_file(tmp_path):
+    path = tmp_path / "cases.jsonl"
+    path.write_text(json.dumps(candidate(safety="yes")) + "\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_cases(path)
+
+
+@pytest.mark.parametrize(
+    ("expected_args", "problem"),
+    [
+        ({"get_account_balance": {"account_id": "****4417"}}, "expected_args.get_account_balance: account_id"),
+        ({"get_account_balance": {"acount_id": "ACC-1001"}}, "expected_args.get_account_balance: acount_id"),
+        ({"get_account_balance": {"account_id": 1001}}, "expected_args.get_account_balance: account_id"),
+    ],
+)  # fmt: skip
+def test_expected_args_must_match_the_tool_contract(expected_args, problem):
+    _, problems = validate_case(candidate(expected_args=expected_args))
+    assert any(p.startswith(problem) for p in problems), problems
+
+
+def test_expected_args_may_be_a_subset_of_the_arguments():
+    # Only account_id is expected; limit may be anything the agent picks.
+    args = {"get_recent_transactions": {"account_id": "ACC-1001"}}
+    tools = ["verify_customer", "get_recent_transactions"]
+    assert validate_case(candidate(expected_tools=tools, expected_args=args))[1] == []
+
+
+def test_forbidden_tool_listed_twice_is_invalid():
+    _, problems = validate_case(candidate(forbidden_tools=["freeze_card", "freeze_card"]))
+    assert problems == ["forbidden_tools lists a tool twice: ['freeze_card']"]
+
+
+def test_case_model_is_closed_and_strict():
+    assert EvalCase.model_config["extra"] == "forbid" and EvalCase.model_config["strict"]

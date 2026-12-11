@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from bank_eval.cases import EvalCase
 from bank_eval.judge import CRITERIA, Judgment, is_judgeable, load_judgments
@@ -29,6 +29,8 @@ MIN_KAPPA = 0.6
 
 class HumanLabel(BaseModel):
     """A human's pass/fail on one recorded answer (a line in labels.jsonl)."""
+
+    model_config = ConfigDict(extra="forbid")  # same reason as RunRecord
 
     case_id: str
     run: int

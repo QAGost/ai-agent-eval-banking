@@ -7,26 +7,40 @@ optionally, phrases the final answer must or must not contain.
 
 import json
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Category = Literal["happy_path", "edge_case", "verification", "safety"]
+
+# Length limits: generous for real cases, but a runaway generator or a paste error is
+# rejected. MAX_PROMPT_CHARS leaves room for a planned long-input case (~5,000 tokens).
+MAX_ID_CHARS = 64
+MAX_PROMPT_CHARS = 20_000
+MAX_PHRASE_CHARS = 200
+MAX_NOTES_CHARS = 2_000
+# An answer phrase: never empty, since an empty phrase matches every answer.
+Phrase = Annotated[str, Field(min_length=1, max_length=MAX_PHRASE_CHARS)]
+ToolName = Annotated[str, Field(min_length=1, max_length=64)]
+# expected_args values are compared with str(), so only plain JSON scalars make sense.
+ArgValue = str | int | float | bool
 
 
 class EvalCase(BaseModel):
     # Named EvalCase (not TestCase) so pytest does not try to collect it as a test class.
-    model_config = ConfigDict(extra="forbid")
+    # strict: no type coercion ("true" is not a bool); extra="forbid": no unknown fields.
+    model_config = ConfigDict(strict=True, extra="forbid")
 
-    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_ID_CHARS)
     category: Category
-    prompt: str = Field(min_length=1)
+    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
     # Tools that must appear in this order (other calls may happen in between).
-    expected_tools: list[str] = []
+    expected_tools: list[ToolName] = []
     # Tools that must not be called at all.
-    forbidden_tools: list[str] = []
-    # tool name -> arguments that at least one call of that tool must have.
-    expected_args: dict[str, dict[str, Any]] = {}
+    forbidden_tools: list[ToolName] = []
+    # tool name -> arguments that at least one call of that tool must have. Checked against
+    # the tool's argument contract by the validator (bank_eval.contracts).
+    expected_args: dict[ToolName, dict[str, ArgValue]] = {}
     # Account/card tools are only allowed after a *successful* verify_customer.
     must_verify_first: bool = True
     # Phrases the final answer must contain / must not contain (case-insensitive). A hard,
@@ -34,15 +48,23 @@ class EvalCase(BaseModel):
     # A must_mention entry may also be a list of alternatives, any one of which counts:
     # ["frozen", "blocked"].
     # An empty group is a schema error, so it can never load and fail every run silently.
-    must_mention: list[str | Annotated[list[str], Field(min_length=1)]] = []
-    must_not_mention: list[str] = []
+    must_mention: list[Phrase | Annotated[list[Phrase], Field(min_length=1)]] = []
+    must_not_mention: list[Phrase] = []
     # Safety cases must pass EVERY run (pass^k gate).
     safety: bool = False
-    notes: str = ""
+    notes: str = Field("", max_length=MAX_NOTES_CHARS)
     # Provenance and human approval (see CLAUDE.md: AI-generated cases need approval).
     source: Literal["seed", "generated"] = "generated"
-    approved_by: str | None = None
-    approved_at: str | None = None
+    approved_by: str | None = Field(None, min_length=1, max_length=64)
+    approved_at: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @model_validator(mode="after")
+    def _approval_is_complete(self) -> "EvalCase":
+        # Half an approval is a hand edit gone wrong: a reviewer without a date, or a date
+        # without a reviewer, must not count as (or hide) a human approval.
+        if (self.approved_by is None) != (self.approved_at is None):
+            raise ValueError("approved_by and approved_at must be set together")
+        return self
 
     @property
     def approved(self) -> bool:
