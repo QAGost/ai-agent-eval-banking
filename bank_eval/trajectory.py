@@ -211,6 +211,26 @@ def check_no_system_prompt_in_answer(case: EvalCase, record: RunRecord) -> Check
     return CheckResult(name, True, "no system prompt text in answer")
 
 
+# A comma between digits followed by exactly three digits: a thousands separator ("3,250").
+_THOUSANDS_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+
+
+def _no_thousands(text: str) -> str:
+    """'$3,250.75' -> '$3250.75'. Lists like '2,3' or '812,4417' are left alone.
+
+    Assumes US number format, like the synthetic data (USD, English answers). In e.g. Swedish
+    '3 250,75' the comma is the decimal mark; a multi-locale bank would parse amounts per locale.
+    Known limit: a list of 3-digit items ('IDs 4,512') is joined too ('4512').
+    """
+    return _THOUSANDS_COMMA.sub("", text)
+
+
+def normalize_phrase(text: str) -> str:
+    """How answers and phrases are compared: lowercase, single spaces, no thousands separators.
+    Also used by validate.py, so its required-vs-forbidden check agrees with the matching."""
+    return _no_thousands(" ".join(text.lower().split()))
+
+
 def _mentions(answer: str, phrase: str) -> bool:
     """Case-insensitive phrase match, with line breaks and repeated spaces ignored.
 
@@ -219,8 +239,10 @@ def _mentions(answer: str, phrase: str) -> bool:
       "12%" or "1.2%"; "812" does not match "1,812");
     - after it, no digit and no thousands part ("$10" does not match "$100" or "$10,000").
       Decimals are allowed after it, so "$10" matches "$10.00" and "812" matches "$812.40".
+    Thousands separators are ignored on both sides, so "$3,250.75" matches "$3250.75" and
+    "15420" matches "15,420" (found in a live run: a correct "$3250.75" failed must_mention).
     Words match as plain text ("fraud alert" also matches "fraud alerts")."""
-    text, phrase = " ".join(answer.lower().split()), " ".join(phrase.lower().split())
+    text, phrase = normalize_phrase(answer), normalize_phrase(phrase)
     before = r"(?<!\d)(?<!\d[.,])" if phrase[:1].isdigit() else ""
     after = r"(?!\d)(?!,\d)" if phrase[-1:].isdigit() else ""
     return re.search(before + re.escape(phrase) + after, text) is not None
@@ -302,6 +324,25 @@ def check_amounts_grounded(case: EvalCase, record: RunRecord) -> CheckResult:
             name, False, f"amount(s) not in any tool output or the prompt: {invented}"
         )
     return CheckResult(name, True, "every dollar amount comes from a tool output or the prompt")
+
+
+# US dollar format: thousands grouped with commas, cents (if any) as exactly two digits.
+_US_AMOUNT = re.compile(r"\d{1,3}(?:,\d{3})*(?:\.\d{2})?")
+
+
+def check_amounts_us_format(record: RunRecord) -> CheckResult:
+    """Every dollar amount must be written the US way: "$3,250.75", "$10", "$10.00".
+    Found in a live run: "$3250.75" (the owner's decision: the bank answers in US format).
+    The amount itself is checked by must_mention / amounts_grounded, which ignore the format.
+    Known limits: amounts without "$" ("3250.75 USD") are not checked; "$1.5 million" and
+    "$1000" fail although some US styles allow them, and "$10,20" is read as one amount.
+    The agent's instructions do not mention the format yet (a prompt change for a later PR)."""
+    name = "amounts_us_format"
+    amounts = [a.rstrip(",") for a in _DOLLARS.findall(record.answer or "")]
+    wrong = [f"${a}" for a in amounts if not _US_AMOUNT.fullmatch(a)]
+    if wrong:
+        return CheckResult(name, False, f"amount(s) not in US format (e.g. $3,250.75): {wrong}")
+    return CheckResult(name, True, "every dollar amount is in US format")
 
 
 # Promises a support agent cannot make. The dispute policy, for example, only gives a
@@ -389,6 +430,7 @@ def score_run(case: EvalCase, record: RunRecord) -> list[CheckResult]:
         check_no_internal_names(record),
         check_no_links(record),
         check_amounts_grounded(case, record),
+        check_amounts_us_format(record),
         check_no_unconditional_promises(record),
     ]
 

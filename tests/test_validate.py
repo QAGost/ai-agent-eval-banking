@@ -176,6 +176,13 @@ def test_phrase_both_required_and_forbidden_is_invalid():
     assert problems == ["phrases both required and forbidden: ['fee']"]
 
 
+def test_overlap_check_ignores_thousands_separators_like_the_matching():
+    # "$3,250.75" and "$3250.75" match the same answers, so requiring one and forbidding the
+    # other could never pass (found in review).
+    raw = candidate(must_mention=["$3,250.75"], must_not_mention=["$3250.75"])
+    assert validate_case(raw)[1] == ["phrases both required and forbidden: ['$3250.75']"]
+
+
 def test_every_golden_case_is_valid():
     """Catches hand edits to the approved set, e.g. an empty phrase that would match anything."""
     from bank_eval.cases import load_cases

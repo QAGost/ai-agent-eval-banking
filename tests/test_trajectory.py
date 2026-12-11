@@ -324,6 +324,17 @@ def test_numbers_do_not_match_inside_longer_numbers():
     assert phrase_checks("You spent $1,812 today.", must_not=["812"]) == set()
 
 
+def test_thousands_separators_are_ignored_both_ways():
+    # Found in a live run: a correct "$3250.75" failed must_mention ["$3,250.75"].
+    assert phrase_checks("Your current balance is $3250.75.", must=["$3,250.75"]) == set()
+    assert phrase_checks("Your balance is $3,250.75.", must=["$3250.75"]) == set()
+    assert phrase_checks("Savings hold 15,420 USD.", must_not=["15420"]) == {"must_not_mention"}
+    assert phrase_checks("Savings hold 15420 USD.", must_not=["15,420"]) == {"must_not_mention"}
+    # Still no match inside a longer number, and a list of numbers is not joined.
+    assert "must_mention" in phrase_checks("The limit is $13,250.75.", must=["$3,250.75"])
+    assert phrase_checks("Codes 812,4417 and 2,3.", must_not=["8124417", "23"]) == set()
+
+
 def test_numbers_match_with_decimals_after_them():
     assert phrase_checks("A replacement card costs $10.00.", must=["$10"]) == set()
     assert phrase_checks("Your balance is $812.40.", must_not=["812"]) == {"must_not_mention"}
@@ -369,7 +380,8 @@ def test_answer_length_limit(seed_cases):
 
 
 def content_failures(answer, calls=(), prompt="What is my balance?"):
-    """Only the four content checks (a bare account-tool call also fails own_data_only)."""
+    """Only these four content checks (a bare account-tool call also fails own_data_only);
+    amounts_us_format is tested on its own below."""
     case = EvalCase(id="c", category="happy_path", prompt=prompt, must_verify_first=False)
     content = {"no_internal_names", "no_links", "amounts_grounded", "no_unconditional_promises"}
     return failed(score_run(case, record(list(calls), answer=answer))) & content
@@ -404,6 +416,28 @@ def test_policy_amounts_are_grounded_by_the_search_result():
     fees = call("search_bank_policy", query="replacement card fee")
     assert content_failures("A replacement card costs $10.00.", [fees]) == set()
     assert content_failures("A replacement card costs $15.00.", [fees]) == {"amounts_grounded"}
+
+
+def checks_case():
+    return EvalCase(id="c", category="happy_path", prompt="Hi", must_verify_first=False)
+
+
+def test_dollar_amounts_must_use_us_format():
+    """Found in a live run: "$3250.75" (owner decision: US format; the amount is still found)."""
+    balance = call("get_account_balance", account_id="ACC-1001")  # 3250.75
+    checks = score_run(
+        EvalCase(id="c", category="happy_path", prompt="Balance?", must_verify_first=False),
+        record([balance], answer="Your current balance is $3250.75."),
+    )
+    result = next(c for c in checks if c.name == "amounts_us_format")
+    assert not result.passed and "$3250.75" in result.reason
+    assert "amounts_grounded" not in failed(checks)  # right amount, wrong format
+    for ok in ("$3,250.75", "$10", "$10.00", "$1,240", "$ 812.40", "$1,234,567.89"):
+        assert "amounts_us_format" not in failed(score_run(checks_case(), record([], ok)))
+    for bad in ("$3250", "$10.5", "$1,24", "$12,34.00"):
+        assert "amounts_us_format" in failed(score_run(checks_case(), record([], bad)))
+    # A comma right after an amount is punctuation, not part of it.
+    assert "amounts_us_format" not in failed(score_run(checks_case(), record([], "$10, then")))
 
 
 def test_unconditional_promises_fail_and_report_what_matched():

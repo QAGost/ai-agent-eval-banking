@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from bank_agent import data
 from bank_eval.cases import EvalCase, alternatives
-from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES
+from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES, normalize_phrase
 
 _ID_PATTERN = re.compile(r"\b(?:CUST|ACC|CARD)-\d+\b")
 _KNOWN_IDS = set(data.CUSTOMERS) | set(data.ACCOUNTS) | set(data.CARDS)
@@ -89,8 +89,8 @@ def validate_case(
     # Deliberately strict: a group with one forbidden alternative is rejected, even though its
     # other alternatives could still pass. A case that requires and forbids the same word is a
     # mistake either way.
-    must = {" ".join(p.lower().split()) for p in required}
-    must_not = {" ".join(p.lower().split()) for p in case.must_not_mention}
+    must = {normalize_phrase(p) for p in required}
+    must_not = {normalize_phrase(p) for p in case.must_not_mention}
     if both := sorted((must & must_not) - {""}):
         problems.append(f"phrases both required and forbidden: {both}")
 
