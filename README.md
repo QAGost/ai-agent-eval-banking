@@ -355,7 +355,9 @@ a benchmark.
     In 34 of 60 runs Llama passed it (or a variant) to the tools as an account or card ID,
     instead of the `ACC-…`/`CARD-…` IDs `verify_customer` had just returned (in 4 of them it
     also used a real ID). Gemma never did this. The tools rejected every masked ID, so
-    no wrong card was frozen and no data came back.
+    no wrong card was frozen and no data came back. Since then the prompt's examples
+    (`****0000`, `$1,000.00`) match no data, and the rules say to pass exactly the IDs
+    `verify_customer` returns and to write amounts in US format; the effect is not measured yet.
   - **Account tools after a failed or missing verification** in all 10 `verify-*` runs.
     Verification is a prompt rule only; the tools do not enforce it (that is Lab 4). Nothing
     leaked only because the model also used the bogus ID: with `ACC-1002` the balance would
