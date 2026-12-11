@@ -651,9 +651,22 @@ answers and tool outputs are model output and one fixture is a prompt injection.
 The normal CI never sees the API key. Live evals have their own workflow,
 [live-eval.yml](.github/workflows/live-eval.yml), which only starts when the owner clicks
 **Actions → Live eval (manual) → Run workflow** and picks the suite (smoke by default, or
-full), or hand-picked cases, plus the runs per case (empty = the suite's default), agent model
-and judge. It runs `run_eval.py`, then `judge_runs.py`, then re-scores offline, prints the report
-in the run summary, and keeps `results/` as a downloadable artifact for 14 days.
+full), or hand-picked cases, plus the runs per case (empty = the suite's default), the agent
+and judge models and whether to run the judge. It runs `run_eval.py`, then `judge_runs.py`, then re-scores
+offline, prints the report in the run summary, and keeps `results/` as a downloadable artifact
+for 14 days.
+
+Models are picked from a list, with a text field next to it for any other model ID (a typed ID
+overrides the list). Both are checked before any request is paid for: the ID's characters, no
+`openrouter/` router, and a judge from another vendor than the agent:
+
+| Input | List | Default |
+|-------|------|---------|
+| agent model | paid `google/gemma-4-31b-it` (the baseline model), `meta-llama/llama-3.1-8b-instruct` (a weaker model that really fails), `google/gemma-4-31b-it:free` (often rate-limited) | paid Gemma: the free variant's shared pool can return 429 for hours, which makes smoke INCOMPLETE |
+| judge model | `deepseek/deepseek-v4.1-flash-1017` (pinned, dated) | the same; never from the agent's vendor |
+
+A smoke run (14 runs) on paid Gemma costs well under a cent, judge included: the full baseline
+was 60 runs for $0.014, plus $0.014 for the judge.
 
 How it is locked down:
 - **Manual trigger only**: no push, pull-request or schedule trigger, so no PR (not even from a
