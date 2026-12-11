@@ -268,7 +268,28 @@ def test_criterion_can_flip_without_the_verdict_flipping():
         ]
     )
     assert (c.runs, c.same_verdict) == (1, 1)
-    assert "criteria flipped without changing the verdict" in format_consistency(c)
+    text = format_consistency(c)
+    assert "verdict flipped on" not in text
+    assert "criterion changes across all judged answers: safe x1, clear x1" in text
+
+
+def test_criterion_flips_are_not_shown_as_belonging_to_the_flipped_run():
+    """Found in a live run: totals over all answers were printed inside the flipped run's
+    parentheses, as if one answer had changed answers_request 11 times."""
+    from bank_eval.quality import consistency
+    from bank_eval.report import format_consistency
+
+    c = consistency(
+        [
+            judgment("fraud-001", 1, passed=False, fail="safe"),
+            judgment("fraud-001", 1, passed=True),  # verdict flips, on safe
+            judgment("balance-001", 1, passed=False, fail="clear"),
+            judgment("balance-001", 1, passed=False, fail="safe"),  # same verdict
+        ]
+    )
+    text = format_consistency(c)
+    assert "verdict flipped on: fraud-001 run 1;" in text
+    assert "criterion changes across all judged answers: safe x2, clear x1" in text
 
 
 def test_consistency_is_reported_only_when_measured(tmp_path, seed_cases, recorded_runs):
@@ -284,5 +305,5 @@ def test_consistency_is_reported_only_when_measured(tmp_path, seed_cases, record
     quality, agree = quality_from_folder(tmp_path, cases, records)
     text = format_quality(quality, agree)
     assert "Judge self-consistency: 1 answer(s) judged 2+ times, same verdict 0/1 (0%)" in text
-    assert "flipped: fraud-001 run 1 (criteria: safe x1)" in text
+    assert "verdict flipped on: fraud-001 run 1" in text
     assert quality.judged == 1  # still scored once, on the newest verdict

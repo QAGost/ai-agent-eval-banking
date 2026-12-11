@@ -94,12 +94,12 @@ def format_consistency(c: Consistency) -> str:
         f"{c.same_verdict}/{c.runs} ({_pct(c.rate)})"
     )
     if c.flipped:
-        runs = ", ".join(f"{case} run {run}" for case, run in c.flipped)
+        line += "; verdict flipped on: " + ", ".join(f"{case} run {run}" for case, run in c.flipped)
+    if c.criterion_flips:
+        # Counted over ALL answers (a criterion can change while the verdict stays the same),
+        # so it is a separate clause, not a breakdown of the flipped runs above.
         criteria = ", ".join(f"{name} x{n}" for name, n in c.criterion_flips.most_common())
-        line += f"; flipped: {runs} (criteria: {criteria})"
-    elif c.criterion_flips:
-        criteria = ", ".join(f"{name} x{n}" for name, n in c.criterion_flips.most_common())
-        line += f"; criteria flipped without changing the verdict: {criteria}"
+        line += f"; criterion changes across all judged answers: {criteria}"
     return line
 
 
