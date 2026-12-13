@@ -147,6 +147,10 @@ def setting_differences(baseline: EvalRun, candidate: EvalRun) -> list[str]:
         a, b = baseline.meta.get(key, "-"), candidate.meta.get(key, "-")
         if a != b:
             notes.append(f"{key}: {a} -> {b}")
+    # Runs saved before guardrails existed had none, so a missing value really means "off".
+    a, b = (run.meta.get("guardrails", "off") for run in (baseline, candidate))
+    if a != b:
+        notes.append(f"guardrails: {a} -> {b}")
     for key, name in VERSIONS.items():
         a, b = baseline.meta.get(key), candidate.meta.get(key)
         if a and b and a != b:

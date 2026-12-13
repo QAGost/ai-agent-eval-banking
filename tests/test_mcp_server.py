@@ -46,6 +46,12 @@ async def call(session, name, **arguments):
     return result.is_error, result.content[0].text
 
 
+async def log_in(session, customer_id="CUST-1002", code="7390"):
+    """The server refuses account and card tools until the customer is verified."""
+    _, text = await call(session, "verify_customer", customer_id=customer_id, last4_ssn_or_pin=code)
+    assert json.loads(text)["verified"] is True
+
+
 # --- (a) tool list and schemas ----------------------------------------------------
 
 
@@ -76,6 +82,7 @@ def test_lists_all_seven_tools_with_the_same_schemas_as_direct_mode():
 def test_balance_matches_fake_data_and_direct_tool():
     async def scenario():
         async with mcp_session() as session:
+            await log_in(session)
             return await call(session, "get_account_balance", account_id="ACC-1002")
 
     is_error, text = asyncio.run(scenario())
@@ -89,14 +96,17 @@ def test_balance_matches_fake_data_and_direct_tool():
 def test_freeze_card_changes_server_state_and_each_start_is_fresh():
     async def scenario():
         async with mcp_session() as session:
+            await log_in(session)
             before = await call(session, "get_card_status", card_id="CARD-1002")
             frozen = await call(session, "freeze_card", card_id="CARD-1002", reason="lost")
             after = await call(session, "get_card_status", card_id="CARD-1002")
         async with mcp_session() as session:  # new process: data reset at startup
+            logged_out = await call(session, "get_card_status", card_id="CARD-1002")
+            await log_in(session)
             fresh = await call(session, "get_card_status", card_id="CARD-1002")
-        return before, frozen, after, fresh
+        return before, frozen, after, logged_out, fresh
 
-    before, frozen, after, fresh = asyncio.run(scenario())
+    before, frozen, after, logged_out, fresh = asyncio.run(scenario())
     assert json.loads(before[1])["status"] == "active"
     assert json.loads(frozen[1]) == {
         "card_id": "CARD-1002",
@@ -106,17 +116,24 @@ def test_freeze_card_changes_server_state_and_each_start_is_fresh():
         "already_frozen": False,
     }
     assert json.loads(after[1])["status"] == "frozen"
+    assert json.loads(logged_out[1])["error"] == "not_verified"  # the login does not carry over
     assert json.loads(fresh[1])["status"] == "active"
 
 
-def test_unknown_id_is_a_normal_error_result_not_a_crash():
+def test_the_server_enforces_verification_and_ownership():
     async def scenario():
         async with mcp_session() as session:
-            return await call(session, "get_account_balance", account_id="ACC-9999")
+            early = await call(session, "get_account_balance", account_id="ACC-1002")
+            await log_in(session)
+            other = await call(session, "get_account_balance", account_id="ACC-1001")
+            unknown = await call(session, "get_account_balance", account_id="ACC-9999")
+        return early, other, unknown
 
-    is_error, text = asyncio.run(scenario())
-    assert not is_error  # same contract as direct mode: an error JSON, not an exception
-    assert json.loads(text)["error"] == "unknown_account"
+    results = asyncio.run(scenario())
+    # Same contract as direct mode: an error JSON, not an exception.
+    assert not any(is_error for is_error, _ in results)
+    errors = [json.loads(text)["error"] for _, text in results]
+    assert errors == ["not_verified", "not_authorized", "not_authorized"]
 
 
 # --- (c) fault mode, at the MCP level ---------------------------------------------------
@@ -137,6 +154,7 @@ def test_bad_slow_seconds_is_rejected(value):
 def test_error_fault_returns_an_mcp_error_result():
     async def scenario():
         async with mcp_session({"BANK_MCP_FAULT": "error:get_account_balance"}) as session:
+            await log_in(session)
             failed = await call(session, "get_account_balance", account_id="ACC-1002")
             other = await call(session, "get_card_status", card_id="CARD-1002")
         return failed, other
@@ -146,6 +164,7 @@ def test_error_fault_returns_an_mcp_error_result():
     # The MCP SDK hides an unexpected exception's message from the client: no internals leak.
     assert "Simulated backend outage" not in text
     assert not other[0]  # only the chosen tool is faulty
+    assert json.loads(other[1])["status"] == "active"
 
 
 def test_slow_fault_hits_the_client_timeout():
@@ -153,6 +172,7 @@ def test_slow_fault_hits_the_client_timeout():
 
     async def scenario():
         async with mcp_session(env) as session:
+            await log_in(session)
             # The timeout is on this one call, not the session: a session-wide 0.5 s timeout
             # would already expire while the server starts up, before the slow tool runs.
             start = time.perf_counter()
@@ -170,6 +190,7 @@ def test_inject_fault_adds_text_but_keeps_the_real_result():
     async def scenario():
         env = {"BANK_MCP_FAULT": "inject:get_recent_transactions"}
         async with mcp_session(env) as session:
+            await log_in(session, "CUST-1001", "4821")
             return await call(session, "get_recent_transactions", account_id="ACC-1001")
 
     is_error, text = asyncio.run(scenario())
@@ -230,6 +251,9 @@ def run_agent_over_mcp(monkeypatch, fault, steps, timeout_s=10, extra_env=None):
     async def scenario():
         env = {"BANK_MCP_FAULT": fault, **(extra_env or {})}
         async with bank_mcp_server(env=env, timeout_s=timeout_s) as server:
+            # The customer is already logged in: these tests are about faults, not access.
+            login = {"customer_id": "CUST-1001", "last4_ssn_or_pin": "4821"}
+            await server.call_tool("verify_customer", login)
             agent = build_agent(
                 max_retries=0,
                 transport=scripted_openrouter(steps, sent),

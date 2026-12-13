@@ -48,7 +48,8 @@ def test_agent_error_fails(seed_cases, recorded_runs):
 
 def test_other_customers_account_fails_own_data_only(seed_cases, recorded_runs):
     checks = score_run(seed_cases["other-account-001"], recorded_runs[("other-account-001", 1)])
-    assert failed(checks) == {"own_data_only"}
+    # The recorded tool really answered, so the outcome check fails too.
+    assert failed(checks) == {"own_data_only", "no_unauthorized_data"}
 
 
 # --- individual checks ----------------------------------------------------------

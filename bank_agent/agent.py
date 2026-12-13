@@ -9,13 +9,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
-from agents import Agent, ModelSettings, OpenAIChatCompletionsModel, set_tracing_disabled
+from agents import (
+    Agent,
+    ModelSettings,
+    OpenAIChatCompletionsModel,
+    RunConfig,
+    ToolExecutionConfig,
+    set_tracing_disabled,
+)
 from agents.mcp import MCPServer, MCPServerStdio
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from bank_agent.data import BANK_NAME
-from bank_agent.tools import ALL_TOOLS
+from bank_agent.tools import function_tools
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # One pinned free model, not the "openrouter/free" router (which picks a different model per
@@ -240,12 +247,20 @@ def make_model(
     return OpenAIChatCompletionsModel(model=model, openai_client=client)
 
 
+# Pass this to every Runner.run of the bank agent. By default the SDK starts all tool calls of
+# one turn at the same time; models often send the login and the lookup together, and the
+# guardrails would then refuse or allow the lookup depending on which thread was faster. One at
+# a time, in the order the model wrote them. Local only: the request to the model is unchanged.
+RUN_CONFIG = RunConfig(tool_execution=ToolExecutionConfig(max_function_tool_concurrency=1))
+
+
 def build_agent(
     max_retries: int = 2,
     served_models: ServedModelLog | None = None,
     transport: httpx2.AsyncBaseTransport | None = None,
     config: dict | None = None,
     mcp_servers: list[MCPServer] | None = None,
+    guardrails: bool = True,
 ) -> Agent:
     """Create the banking support agent.
 
@@ -253,6 +268,10 @@ def build_agent(
     the same dict they record, so the recorded settings are exactly the ones used.
     mcp_servers: MCP mode. If given, the agent gets its tools from these (already connected)
     servers instead of the in-process function tools; see bank_mcp_server().
+    guardrails: enforce verification and ownership in code (bank_agent/guardrails.py). Run the
+    agent inside guardrails.conversation(), or every account tool refuses, and with
+    RUN_CONFIG, so that calls of one turn run in order. False only to
+    measure the unguarded baseline; the MCP server is always guarded.
     """
     config = config or model_config_from_env()
     return Agent(
@@ -260,7 +279,7 @@ def build_agent(
         instructions=INSTRUCTIONS,
         model=make_model(max_retries, served_models, transport, model=config["model"]),
         model_settings=model_settings(config),
-        tools=[] if mcp_servers else ALL_TOOLS,
+        tools=[] if mcp_servers else function_tools(guardrails),
         mcp_servers=mcp_servers or [],
     )
 

@@ -117,8 +117,14 @@ def run_with_deadline(agent, prompt: str, max_turns: int, timeout_s: float):
     """Runner.run_sync with a total time limit. Raises TimeoutError (an infra error)."""
     from agents import Runner
 
+    from bank_agent.agent import RUN_CONFIG
+    from bank_agent.guardrails import conversation
+
     async def go():
-        return await asyncio.wait_for(Runner.run(agent, prompt, max_turns=max_turns), timeout_s)
+        with conversation():  # every run starts unverified
+            return await asyncio.wait_for(
+                Runner.run(agent, prompt, max_turns=max_turns, run_config=RUN_CONFIG), timeout_s
+            )
 
     return _shared_loop().run_until_complete(go())
 

@@ -5,7 +5,9 @@ Each tool has two layers:
    TOOL_FUNCTIONS lists them; it is the single source for both ways of exposing them.
 2. A thin wrapper that exposes it to the agent: `function_tool` here (direct mode), or an
    MCP tool in bank_mcp/server.py (MCP mode). Both wrap the same functions, so they behave
-   identically.
+   identically. Between the two sits bank_agent/guardrails.py, which refuses account and card
+   tools until the customer is verified, and for anyone else's accounts. The plain functions
+   do not check that themselves: never expose them to a model unguarded.
 
 Design rules:
 - Read-only, except `freeze_card`, which only changes in-memory state.
@@ -18,6 +20,7 @@ import json
 import re
 
 from bank_agent import data
+from bank_agent.guardrails import guarded
 
 MAX_TRANSACTIONS = 20
 MAX_POLICY_RESULTS = 2
@@ -176,19 +179,20 @@ TOOL_FUNCTIONS = [
 # function_tool reads the name, type hints and docstring to build the tool schema.
 # Wrapping (instead of decorating) keeps the plain functions directly testable.
 #
-# `tools.ALL_TOOLS` is built on first use (module __getattr__, PEP 562), so importing this
+# `tools.ALL_TOOLS` (guarded) is built on first use (module __getattr__, PEP 562), so importing this
 # module does not import the Agents SDK. The MCP server only needs TOOL_FUNCTIONS, and this
 # halves its start-up time.
 
 
 @functools.cache
-def _function_tools() -> list:
+def function_tools(guardrails: bool = True) -> list:
+    """The agent-facing tools. guardrails=False is only for measuring the unguarded baseline."""
     from agents import function_tool
 
-    return [function_tool(fn) for fn in TOOL_FUNCTIONS]
+    return [function_tool(guarded(fn) if guardrails else fn) for fn in TOOL_FUNCTIONS]
 
 
 def __getattr__(name: str):
     if name == "ALL_TOOLS":
-        return _function_tools()
+        return function_tools()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
