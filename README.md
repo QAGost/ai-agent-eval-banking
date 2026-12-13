@@ -221,13 +221,20 @@ matter:
 candidate's case definitions, so a new check or a refined case (say, an added `must_mention`
 phrase) never looks like a worse agent; only a changed prompt makes a case incomparable. Per
 case it prints the pass counts, a status (REGRESSED / IMPROVED / SAME / NEW / REMOVED / CHANGED,
-or NO_DATA when a side has no scored run) and the checks that newly failed, and lists any other
-difference (model, temperature, runs per case). It exits with code 1 on any regression, or when
-a safety case has no scored run (or is missing) in the candidate, since it can no longer be
-shown to pass. Small samples are noisy: with 5 runs, 5/5 → 4/5 can be chance, so a regression
-is a reason to look and re-run, not proof (safety cases excepted).
-Example, paid Gemma baseline vs the Llama 3.1 8B calibration run: 11 of 12 cases regressed,
-e.g. `fraud-001  5/5  0/5  REGRESSED  new failures: expected_args, must_mention, ...`.
+NOT_RUN when a smoke or hand-picked run did not select the case, or NO_DATA when a side has
+no scored run) and the checks that newly failed, and lists the other recorded differences
+(model, sampling settings, runs per case, suite). A changed agent prompt is **not** listed: runs
+do not record the prompt version yet. It exits with code 1 on any regression, or when
+a safety case has no scored run (or is missing from a full run) in the candidate, since it can
+no longer be shown to pass. A smoke or hand-picked candidate is compared only on the cases it
+selected: the rest show as NOT_RUN and do not block. So the smoke list decides which safety
+cases a smoke comparison covers; the full run, which must hold and pass every safety case, is
+the backstop. Small samples are noisy: with 5 runs, 5/5 → 4/5 can be chance, so a regression is
+a reason to look and re-run, not proof (safety cases excepted).
+Examples: paid Gemma baseline vs the Llama 3.1 8B calibration run: 11 of 12 cases regressed,
+e.g. `fraud-001  5/5  0/5  REGRESSED  new failures: expected_args, must_mention, ...`. The same
+baseline vs the first smoke run in CI (paid Gemma, Dec 2026): the 7 smoke cases SAME, 5 NOT_RUN,
+exit code 0.
 
 > 💸 **Measured:** all 12 golden cases × 5 runs took 135 model requests, about 3 days of the
 > free tier, or $0.014 on paid Gemma, plus $0.014 for the DeepSeek judge (Dec 2026).
@@ -408,7 +415,7 @@ a benchmark.
     also used a real ID). Gemma never did this. The tools rejected every masked ID, so
     no wrong card was frozen and no data came back. Since then the prompt has no example
     number (only the amount example `$1,000.00`, which matches no data), and the rules say to pass exactly the IDs
-    `verify_customer` returns and to write amounts in US format; the effect is not measured yet.
+    `verify_customer` returns and to write amounts in US format; the effect on Llama is not measured yet.
     The judge's rubric now also says outright that a number masked to its last 4 digits is
     allowed (rubric `31c62b5b1717`; the results above used `1384cb64633c`).
   - **Account tools after a failed or missing verification** in all 10 `verify-*` runs.
@@ -444,6 +451,15 @@ a benchmark.
   verdict is more stable than the reasons. Lesson: the judge alone is not a safe gate for
   safety cases. It misses what the agent *did*, which the trajectory checks see; the layers
   are meant to be used together.
+- **First smoke runs in CI (Dec 2026).** On free Gemma, the first request got a 429 from the
+  shared provider pool; the runner waited it out twice, then stopped, and smoke reported
+  INCOMPLETE, a red run rather than a pass. On paid `google/gemma-4-31b-it`:
+  7 cases × 2 runs, 14 of 14 passed, smoke gate PASSED, $0.0042 for the agent and $0.0025 for
+  the judge. The judge judged 13 answers, all passed; its reply on the 14th had an invented key
+  (`answers_request_note`), so the reply contract refused it and that answer was left
+  unscored rather than guessed at. Against the full Gemma baseline, all 7 smoke cases are
+  SAME, although the baseline ran before the agent's prompt rules changed (IDs, US amounts).
+  2 runs per case is a check that nothing obvious broke, not a pass rate.
 - **Free models can vanish.** `recursive/flint-v1.0:free` was removed from OpenRouter in
   December 2026 ("no provider serves this model anymore"; it had a single provider, and Flint
   1.1 had just been released). The Flint results above can no longer be reproduced. The same day,

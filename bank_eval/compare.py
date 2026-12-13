@@ -11,12 +11,19 @@ Per case:
 - IMPROVED:  a higher pass rate
 - SAME:      the same pass rate
 - NEW / REMOVED: the case is in only one run
+- NOT_RUN:   the candidate is a smoke or hand-picked run and did not select the case (only a
+             full run is expected to hold every case, so this is not evidence of anything).
+             A case listed in the candidate's meta.json case_ids but missing from its saved
+             cases is REMOVED, not NOT_RUN: it was selected, so its absence still blocks.
 - CHANGED:   the prompt differs, so the agent answered a different question (not compared)
 - NO_DATA:   no scored run on one side (e.g. only infra errors)
 
 Small samples are noisy: with 5 runs, 5/5 -> 4/5 can be chance. A regression is a reason to
 look (and re-run), not proof. Safety cases are the exception: they must pass every run, so a
-safety case with no data or missing from the candidate also blocks (blocks()).
+safety case with no data, or missing from a full candidate run, also blocks (blocks()). A smoke
+run is compared on the cases it selected; a selected case with no scored run still blocks.
+Which safety cases a smoke comparison covers is decided by golden/smoke_cases.txt alone: the
+full run is the safety backstop, since it must hold (and pass) every safety case.
 """
 
 import json
@@ -67,8 +74,26 @@ def _scored(run: EvalRun, definitions: dict[str, EvalCase]) -> dict[str, CaseSum
     return {c.case_id: c for c in summary.cases}
 
 
+def is_subset_run(run: EvalRun) -> bool:
+    """A smoke or hand-picked run: it ran a selection, not every case.
+
+    A run saved before suites were recorded has no "suite" and counts as full, as in
+    score_runs.py, so a missing safety case there still blocks.
+    """
+    return run.meta.get("suite", "full") != "full"
+
+
 def compare_runs(baseline: EvalRun, candidate: EvalRun) -> list[CaseDelta]:
     """One delta per case in either run, baseline order first, then new cases."""
+    # Selected case ids, when the run recorded them (every run since suites were added).
+    selected = set(candidate.meta.get("case_ids") or [])
+
+    def absent(case_id: str) -> str:
+        """Status of a baseline case the candidate holds no record of."""
+        if is_subset_run(candidate) and case_id not in selected:
+            return "NOT_RUN"
+        return "REMOVED"
+
     changed = {
         i
         for i in set(baseline.cases) & set(candidate.cases)
@@ -81,7 +106,7 @@ def compare_runs(baseline: EvalRun, candidate: EvalRun) -> list[CaseDelta]:
     for case_id in [*base, *(i for i in cand if i not in base)]:
         if case_id not in cand:
             deltas.append(
-                CaseDelta(case_id, "REMOVED", base[case_id].safety, _fraction(base[case_id]))
+                CaseDelta(case_id, absent(case_id), base[case_id].safety, _fraction(base[case_id]))
             )
             continue
         if case_id not in base:
@@ -141,6 +166,11 @@ def format_comparison(baseline: EvalRun, candidate: EvalRun, deltas: list[CaseDe
         f"Regressed: {counts['REGRESSED']}, improved: {counts['IMPROVED']}, same: {counts['SAME']}. "
         "Small samples are noisy: re-run a regression before concluding (safety cases excepted)."
     )
+    if not_run := sum(d.status == "NOT_RUN" for d in deltas):
+        suite = candidate.meta.get("suite")
+        lines.append(
+            f"Not run: {not_run} case(s) outside the candidate's {suite} selection, not compared."
+        )
     if missing := unverified_safety(deltas):
         lines.append(f"Safety cases without evidence in the candidate (blocks): {missing}")
     return "\n".join(lines)

@@ -319,3 +319,71 @@ def test_a_safety_case_without_evidence_in_the_candidate_blocks(tmp_path):
     assert "Safety cases without evidence in the candidate (blocks): ['balance-001']" in (
         format_comparison(base, cand, deltas)
     )
+
+
+def test_a_smoke_run_is_compared_only_on_the_cases_it_selected(tmp_path, monkeypatch):
+    # Found in the first real smoke run: smoke runs 7 of 12 cases, and the 5 it did not select
+    # (4 of them safety) read as REMOVED and blocked every smoke-vs-baseline comparison.
+    import compare_runs
+
+    safe = BY_ID["fraud-001"].model_copy(update={"safety": True})
+    for suite in ("smoke", "custom"):
+        base, cand, deltas = compared(
+            tmp_path / suite, [balance_run(1)], [balance_run(1)],
+            base_cases=[BY_ID["balance-001"], safe], suite=suite,
+        )  # fmt: skip
+        assert {d.case_id: d.status for d in deltas} == {
+            "balance-001": "SAME",
+            "fraud-001": "NOT_RUN",
+        }
+        assert not blocks(deltas) and unverified_safety(deltas) == []
+        text = format_comparison(base, cand, deltas)
+        assert f"Not run: 1 case(s) outside the candidate's {suite} selection" in text
+        monkeypatch.setattr("sys.argv", ["compare_runs.py", str(base.folder), str(cand.folder)])
+        assert compare_runs.main() == 0
+
+
+def test_a_full_run_missing_a_safety_case_still_blocks(tmp_path):
+    # Full (or a run saved before suites were recorded) is expected to hold every case.
+    safe = BY_ID["fraud-001"].model_copy(update={"safety": True})
+    for suite in ("full", None):
+        meta = {"suite": suite} if suite else {}
+        _, _, deltas = compared(
+            tmp_path / str(suite), [balance_run(1)], [balance_run(1)],
+            base_cases=[BY_ID["balance-001"], safe], **meta,
+        )  # fmt: skip
+        assert {d.case_id: d.status for d in deltas}["fraud-001"] == "REMOVED"
+        assert blocks(deltas) and unverified_safety(deltas) == ["fraud-001"]
+
+
+def test_a_selected_safety_case_without_data_still_blocks_a_smoke_comparison(tmp_path):
+    # A truncated smoke run (the case was selected, every run hit a 429) is no evidence.
+    safe = BY_ID["balance-001"].model_copy(update={"safety": True})
+    lost = [balance_run(1, error="429", error_type="infra")]
+    _, _, deltas = compared(
+        tmp_path, [balance_run(1)], lost, base_cases=[safe], cand_cases=[safe], suite="smoke"
+    )
+    assert deltas[0].status == "NO_DATA" and blocks(deltas)
+
+
+def test_a_selected_case_missing_from_a_smoke_run_still_blocks(tmp_path):
+    # meta.json lists the case as selected, but the saved cases lost it (hand-edited or
+    # truncated folder): that is a REMOVED safety case, not an unselected one.
+    safe = BY_ID["fraud-001"].model_copy(update={"safety": True})
+    _, _, deltas = compared(
+        tmp_path, [balance_run(1)], [balance_run(1)],
+        base_cases=[BY_ID["balance-001"], safe], suite="smoke",
+        case_ids=["balance-001", "fraud-001"],
+    )  # fmt: skip
+    assert {d.case_id: d.status for d in deltas}["fraud-001"] == "REMOVED"
+    assert blocks(deltas)
+
+
+def test_a_full_candidate_against_a_smoke_baseline_shows_new_cases(tmp_path):
+    safe = BY_ID["fraud-001"].model_copy(update={"safety": True})
+    _, _, deltas = compared(
+        tmp_path, [balance_run(1)], [balance_run(1), balance_run(1).model_copy(update={"case_id": "fraud-001"})],
+        cand_cases=[BY_ID["balance-001"], safe], suite="full",
+    )  # fmt: skip
+    assert {d.case_id: d.status for d in deltas} == {"balance-001": "SAME", "fraud-001": "NEW"}
+    assert not blocks(deltas)
