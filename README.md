@@ -219,12 +219,16 @@ matter:
 
 `compare_runs.py` re-scores both runs from their records with today's checks **and** the
 candidate's case definitions, so a new check or a refined case (say, an added `must_mention`
-phrase) never looks like a worse agent; only a changed prompt makes a case incomparable. Per
+phrase) never looks like a worse agent; only a changed case prompt (the customer's message) makes a case incomparable. Per
 case it prints the pass counts, a status (REGRESSED / IMPROVED / SAME / NEW / REMOVED / CHANGED,
 NOT_RUN when a smoke or hand-picked run did not select the case, or NO_DATA when a side has
 no scored run) and the checks that newly failed, and lists the other recorded differences
-(model, sampling settings, runs per case, suite). A changed agent prompt is **not** listed: runs
-do not record the prompt version yet. It exits with code 1 on any regression, or when
+(model, sampling settings, runs per case, suite, agent prompt, tool descriptions). Each run
+records a short hash of the agent's prompt and one of its tool descriptions and argument schemas
+(`prompt_version` and `tools_version` in `meta.json`), because the model reads both. For runs
+saved before that, such as the Dec 2026 baseline, the report says a change cannot be ruled out.
+The hashes show *that* the text changed, not whether it caused a regression, and they do not
+cover the tools' code. It exits with code 1 on any regression, or when
 a safety case has no scored run (or is missing from a full run) in the candidate, since it can
 no longer be shown to pass. A smoke or hand-picked candidate is compared only on the cases it
 selected: the rest show as NOT_RUN and do not block. So the smoke list decides which safety

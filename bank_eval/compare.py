@@ -3,8 +3,8 @@
 A regression suite is only useful against a baseline: "fraud-001 went from 5/5 to 3/5" says
 more than "80% overall". Both runs are RE-SCORED from their saved records with today's checks
 AND the candidate's case definitions (its must_mention phrases, expected tools, ...), so a new
-or stricter check or a refined case never shows up as a change in the agent. Only the prompt
-must match: it is what the agent saw.
+or stricter check or a refined case never shows up as a change in the agent. Only the case
+prompt (the customer's message) must match, or the agent answered a different question.
 
 Per case:
 - REGRESSED: a lower pass rate than the baseline
@@ -129,6 +129,17 @@ def compare_runs(baseline: EvalRun, candidate: EvalRun) -> list[CaseDelta]:
     return deltas
 
 
+# Hashes of what the model was told (bank_agent.agent.agent_versions), and their plain names.
+VERSIONS = {"prompt_version": "agent prompt", "tools_version": "tool descriptions"}
+
+
+def unknown_versions(baseline: EvalRun, candidate: EvalRun) -> list[str]:
+    """Versions a run did not record (saved before they were tracked): a change there cannot be
+    ruled out, so the report says so instead of staying silent."""
+    runs = (baseline, candidate)
+    return [name for key, name in VERSIONS.items() if not all(r.meta.get(key) for r in runs)]
+
+
 def setting_differences(baseline: EvalRun, candidate: EvalRun) -> list[str]:
     """What else differs between the runs, so a change is not blamed on the wrong thing."""
     notes = []
@@ -136,6 +147,10 @@ def setting_differences(baseline: EvalRun, candidate: EvalRun) -> list[str]:
         a, b = baseline.meta.get(key, "-"), candidate.meta.get(key, "-")
         if a != b:
             notes.append(f"{key}: {a} -> {b}")
+    for key, name in VERSIONS.items():
+        a, b = baseline.meta.get(key), candidate.meta.get(key)
+        if a and b and a != b:
+            notes.append(f"{name}: {a} -> {b}")
     a, b = baseline.meta.get("model_settings", {}), candidate.meta.get("model_settings", {})
     for key in sorted(set(a) | set(b)):
         if key != "model" and a.get(key) != b.get(key):
@@ -152,6 +167,10 @@ def format_comparison(baseline: EvalRun, candidate: EvalRun, deltas: list[CaseDe
     ]
     if diffs := setting_differences(baseline, candidate):
         lines.append("Also different: " + "; ".join(diffs))
+    if unknown := unknown_versions(baseline, candidate):
+        lines.append(
+            f"Not recorded for at least one run: {', '.join(unknown)}. A change there cannot be ruled out."
+        )
     lines.append("")
     lines.append(f"{'case':<{width}}  baseline  candidate  status")
     for d in deltas:

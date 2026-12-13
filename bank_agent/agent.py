@@ -1,5 +1,6 @@
 """Builds the Northwind Demo Bank support agent, using a model served by OpenRouter."""
 
+import hashlib
 import json
 import math
 import os
@@ -262,6 +263,28 @@ def build_agent(
         tools=[] if mcp_servers else ALL_TOOLS,
         mcp_servers=mcp_servers or [],
     )
+
+
+def _version(text: str) -> str:
+    """A short content hash: the same text always gives the same version (as RUBRIC_VERSION)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def agent_versions(agent: Agent) -> dict[str, str]:
+    """What the model is told, as two short hashes that every eval run records.
+
+    prompt_version: the agent's instructions. tools_version: each tool's name, description and
+    argument schema, which the model reads too, so editing a tool's docstring can change its
+    behaviour just like a prompt edit. Tool CODE is not covered. Taken from the built agent,
+    so the hashes describe what was really used.
+    """
+    if not isinstance(agent.instructions, str) or agent.mcp_servers:
+        raise ValueError("versions need fixed text instructions and in-process tools")
+    specs = sorted((t.name, t.description, t.params_json_schema) for t in agent.tools)
+    return {
+        "prompt_version": _version(agent.instructions),
+        "tools_version": _version(json.dumps(specs, sort_keys=True)),
+    }
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
