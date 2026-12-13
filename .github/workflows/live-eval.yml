@@ -33,7 +33,15 @@ on:
         default: ""
         type: string
       agent_model:
-        description: "Agent model (empty = repo default). Never an openrouter/ router."
+        description: "Agent model. Paid Gemma = the baseline model; Llama 8B = a weaker model that really fails; :free is often rate-limited (429)"
+        default: google/gemma-4-31b-it
+        type: choice
+        options:
+          - google/gemma-4-31b-it
+          - meta-llama/llama-3.1-8b-instruct
+          - google/gemma-4-31b-it:free
+      agent_model_custom:
+        description: "Or any other agent model id (overrides the list; never an openrouter/ router)"
         default: ""
         type: string
       judge:
@@ -41,7 +49,13 @@ on:
         default: true
         type: boolean
       judge_model:
-        description: "Judge model (empty = repo default). Must be from another vendor than the agent."
+        description: "Judge model: the pinned, dated DeepSeek snapshot (must be another vendor than the agent)"
+        default: deepseek/deepseek-v4.1-flash-1017
+        type: choice
+        options:
+          - deepseek/deepseek-v4.1-flash-1017
+      judge_model_custom:
+        description: "Or any other judge model id (overrides the list)"
         default: ""
         type: string
 
@@ -67,8 +81,11 @@ jobs:
       SUITE: ${{ inputs.suite }}
       CASES: ${{ inputs.cases }}
       RUNS: ${{ inputs.runs }}
-      AGENT_MODEL_INPUT: ${{ inputs.agent_model }}
-      JUDGE_MODEL_INPUT: ${{ inputs.judge_model }}
+      AGENT_MODEL_PICKED: ${{ inputs.agent_model }}
+      AGENT_MODEL_CUSTOM: ${{ inputs.agent_model_custom }}
+      JUDGE_MODEL_PICKED: ${{ inputs.judge_model }}
+      JUDGE_MODEL_CUSTOM: ${{ inputs.judge_model_custom }}
+      JUDGE: ${{ inputs.judge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +101,7 @@ jobs:
         run: pip install -r requirements-lock.txt
 
       - name: Check the inputs
+        id: inputs
         run: |
           runs_re='^([1-9][0-9]?)?$'
           suite_re='^(smoke|full)$'
@@ -92,13 +110,28 @@ jobs:
           [[ "$RUNS" =~ $runs_re ]] || { echo "runs must be empty or a number from 1 to 99"; exit 2; }
           [[ "$SUITE" =~ $suite_re ]] || { echo "suite must be smoke or full"; exit 2; }
           [[ "$CASES" =~ $cases_re ]] || { echo "cases may only hold letters, digits, - and spaces"; exit 2; }
-          [[ "$AGENT_MODEL_INPUT$JUDGE_MODEL_INPUT" =~ $models_re ]] || { echo "model ids may only hold letters, digits and . _ : / -"; exit 2; }
+          # A typed model id overrides the list. Both are checked: a dispatch through the API
+          # is not limited to the list's values.
+          agent="${AGENT_MODEL_CUSTOM:-$AGENT_MODEL_PICKED}"
+          judge="${JUDGE_MODEL_CUSTOM:-$JUDGE_MODEL_PICKED}"
+          [[ "$agent" =~ $models_re && -n "$agent" ]] || { echo "agent model id must be set and may only hold letters, digits and . _ : / -"; exit 2; }
+          [[ "$judge" =~ $models_re && -n "$judge" ]] || { echo "judge model id must be set and may only hold letters, digits and . _ : / -"; exit 2; }
+          # Fail here, before any request is paid for, instead of later in the Python CLIs.
+          for m in "$agent" "$judge"; do
+            [[ "$m" != openrouter/* ]] || { echo "$m is a router (a different model per request); pick one model"; exit 2; }
+          done
+          if [[ "$JUDGE" == "true" && "${agent%%/*}" == "${judge%%/*}" ]]; then
+            echo "the judge ($judge) must be from another vendor than the agent ($agent)"; exit 2
+          fi
+          echo "Agent model: $agent / judge model: $judge"
+          echo "agent_model=$agent" >> "$GITHUB_OUTPUT"
+          echo "judge_model=$judge" >> "$GITHUB_OUTPUT"
 
       - name: Run the agent on the golden cases
         id: eval
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AGENT_MODEL: ${{ inputs.agent_model }}
+          AGENT_MODEL: ${{ steps.inputs.outputs.agent_model }}
         run: |
           args=()
           for c in $CASES; do args+=(--case "$c"); done
@@ -117,7 +150,7 @@ jobs:
         if: ${{ !cancelled() && inputs.judge && steps.find.outputs.folder != '' }}
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          JUDGE_MODEL: ${{ inputs.judge_model }}
+          JUDGE_MODEL: ${{ steps.inputs.outputs.judge_model }}
           JUDGE_MAX_TOKENS: "6000"  # reasoning models need room to think and answer
           FOLDER: ${{ steps.find.outputs.folder }}
         run: python judge_runs.py "$FOLDER" --yes
