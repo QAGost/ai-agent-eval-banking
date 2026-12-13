@@ -115,6 +115,8 @@ def _header(folder: Path, meta: dict, records: list[RunRecord], summary: EvalSum
     facts = [
         ("Model", _e(meta["model"])),
         ("Sampling", _settings(settings)),
+        ("Agent prompt version", _e(meta.get("prompt_version") or "n/a")),
+        ("Tool descriptions version", _e(meta.get("tools_version") or "n/a")),
         ("Served by", served),
         ("Runs per case", _e(meta["runs_per_case"])),
         ("Runs scored", f"{summary.scored_runs} of {len(records)} recorded"),

@@ -83,7 +83,13 @@ def main() -> int:
         )
         return 2
 
-    from bank_agent.agent import ServedModelLog, build_agent, is_router, model_config_from_env
+    from bank_agent.agent import (
+        ServedModelLog,
+        agent_versions,
+        build_agent,
+        is_router,
+        model_config_from_env,
+    )
 
     # One config for both the agent and the records, so what is recorded is what was used.
     config = model_config_from_env()
@@ -109,6 +115,7 @@ def main() -> int:
     # Build first: a missing key fails here, before an empty results folder is created.
     served_log = ServedModelLog()
     agent = build_agent(max_retries=0, served_models=served_log, config=config)
+    versions = agent_versions(agent)  # prompt_version, tools_version: compare_runs.py flags edits
     executor = make_live_executor(agent)
     out_dir = Path(args.out) / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out_dir.mkdir(parents=True)
@@ -117,6 +124,7 @@ def main() -> int:
     meta = {
         "model": model,
         "model_settings": config,
+        **versions,
         "suite": suite,
         "runs_per_case": args.runs,
         "case_ids": [c.id for c in cases],
