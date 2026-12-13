@@ -115,6 +115,7 @@ def _header(folder: Path, meta: dict, records: list[RunRecord], summary: EvalSum
     facts = [
         ("Model", _e(meta["model"])),
         ("Sampling", _settings(settings)),
+        ("Guardrails in code", _e(meta.get("guardrails", "off"))),
         ("Agent prompt version", _e(meta.get("prompt_version") or "n/a")),
         ("Tool descriptions version", _e(meta.get("tools_version") or "n/a")),
         ("Served by", served),

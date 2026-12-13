@@ -19,7 +19,8 @@ import time
 
 from agents import Runner, ToolCallItem
 
-from bank_agent.agent import ServedModelLog, bank_mcp_server, build_agent
+from bank_agent.agent import RUN_CONFIG, ServedModelLog, bank_mcp_server, build_agent
+from bank_agent.guardrails import conversation
 from bank_eval.report import format_cost
 
 MAX_TURNS = 8
@@ -27,11 +28,13 @@ MAX_TURNS = 8
 
 async def run(question: str, use_mcp: bool, served: ServedModelLog):
     if not use_mcp:
-        return await Runner.run(build_agent(served_models=served), question, max_turns=MAX_TURNS)
+        with conversation():
+            agent = build_agent(served_models=served)
+            return await Runner.run(agent, question, max_turns=MAX_TURNS, run_config=RUN_CONFIG)
     # The server process lives for the duration of this block, then is shut down.
     async with bank_mcp_server() as server:
         agent = build_agent(served_models=served, mcp_servers=[server])
-        return await Runner.run(agent, question, max_turns=MAX_TURNS)
+        return await Runner.run(agent, question, max_turns=MAX_TURNS, run_config=RUN_CONFIG)
 
 
 def main() -> int:

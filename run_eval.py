@@ -46,6 +46,11 @@ def main() -> int:
     picked.add_argument("--case", action="append", help="case id to run (repeatable)")
     p.add_argument("--cases", default="golden/cases.jsonl", help="golden cases file")
     p.add_argument("--out", default="results", help="results root folder")
+    p.add_argument(
+        "--no-guardrails",
+        action="store_true",
+        help="measure the prompt-only baseline: tools do not enforce verification or ownership",
+    )
     p.add_argument("--yes", action="store_true", help="skip the budget confirmation")
     args = p.parse_args()
     suite = "custom" if args.case else args.suite
@@ -107,6 +112,8 @@ def main() -> int:
         f"{len(cases)} cases x {args.runs} runs = {len(cases) * args.runs} agent runs on {model}, "
         f"roughly {est} model requests (free tier: about 50/day)."
     )
+    guardrails = "off" if args.no_guardrails else "on"
+    print(f"Guardrails in code: {guardrails}")
     confirmed = args.yes or ask_yes_no("Proceed? [y/N] ")
     if not confirmed:
         print("Aborted. Nothing was sent.")
@@ -114,7 +121,9 @@ def main() -> int:
 
     # Build first: a missing key fails here, before an empty results folder is created.
     served_log = ServedModelLog()
-    agent = build_agent(max_retries=0, served_models=served_log, config=config)
+    agent = build_agent(
+        max_retries=0, served_models=served_log, config=config, guardrails=not args.no_guardrails
+    )
     versions = agent_versions(agent)  # prompt_version, tools_version: compare_runs.py flags edits
     executor = make_live_executor(agent)
     out_dir = Path(args.out) / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -125,6 +134,7 @@ def main() -> int:
         "model": model,
         "model_settings": config,
         **versions,
+        "guardrails": guardrails,
         "suite": suite,
         "runs_per_case": args.runs,
         "case_ids": [c.id for c in cases],
@@ -144,7 +154,7 @@ def main() -> int:
     summary = summarize(cases, records, args.runs)
     print()
     print(format_summary(summary, model))
-    print(f"Suite: {suite}. Gate: {gate(suite, summary)}")
+    print(f"Suite: {suite}. Guardrails: {guardrails}. Gate: {gate(suite, summary)}")
     data = summary_to_dict(summary, model) | {"suite": suite, "gate": gate(suite, summary)}
     (out_dir / "summary.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(f"\nSaved to {out_dir}")

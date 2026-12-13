@@ -128,7 +128,10 @@ def expected_args_problems(name: str, arguments: dict[str, Any]) -> list[str]:
 
 class ToolError(BaseModel):
     model_config = _STRICT
-    error: Literal["unknown_account", "unknown_card", "empty_query"]
+    # not_verified / not_authorized: refused by bank_agent/guardrails.py
+    error: Literal[
+        "unknown_account", "unknown_card", "empty_query", "not_verified", "not_authorized"
+    ]
     message: Text
 
 
