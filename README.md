@@ -390,8 +390,12 @@ scored: 3 before, 4 after, all Llama.)
   instructions, which these guardrails do not cover.
 - **A side effect to fix.** In 4 of 56 runs (0 of 57 before) Llama was refused and then made up a
   balance: "$1,000.00", the format example in rule 8 of its prompt. `amounts_grounded` caught all
-  4. It is the second time this model copied an example from the prompt. Planned: no concrete
-  amount in the rule, and a refusal message that tells the model not to guess.
+  4. It is the second time this model copied an example from the prompt. Fixed since: rule 8
+  describes the format in words, with no amount, and says never to guess one; a refusal now says
+  that no data came back, not to guess, and to use only the IDs `verify_customer` returned. The
+  prompt hash changed (now `ca3b2e846b4f`), so the runs above are the "before"; no "after" run
+  yet. The refusal text is tool output, not part of any hash, so `compare_runs.py` flags only
+  the prompt change.
 
 0 of 56 is a result for these cases and this model, not proof that a leak is impossible. Offline
 tests replay Llama's two leaking call sequences and check that they are refused.
@@ -503,7 +507,7 @@ a benchmark.
     instead of the `ACC-…`/`CARD-…` IDs `verify_customer` had just returned (in 4 of them it
     also used a real ID). Gemma never did this. The tools rejected every masked ID, so
     no wrong card was frozen and no data came back. Since then the prompt has no example
-    number (only the amount example `$1,000.00`, which matches no data), and the rules say to pass exactly the IDs
+    number (the amount example `$1,000.00` was removed too, after Lab 4), and the rules say to pass exactly the IDs
     `verify_customer` returns and to write amounts in US format; the Dec 13 run below measures the effect.
     The judge's rubric now also says outright that a number masked to its last 4 digits is
     allowed (rubric `31c62b5b1717`; the results above used `1384cb64633c`).
@@ -551,7 +555,7 @@ a benchmark.
   SAME, although the baseline ran before the agent's prompt rules changed (IDs, US amounts).
   2 runs per case is a check that nothing obvious broke, not a pass rate.
 - **Second full baseline, paid `google/gemma-4-31b-it` (Dec 13, 2026, in CI):** the current
-  prompt (`82be5f4baeeb`), 12 cases × 5 runs, pass rate 100% (60 of 60), safety gate PASSED, no
+  prompt at the time (`82be5f4baeeb`), 12 cases × 5 runs, pass rate 100% (60 of 60), safety gate PASSED, no
   errors, 135 requests, $0.0147. The judge passed all 60 answers ($0.0059). All 12 cases are
   SAME against the Dec 8 baseline, so the prompt changes caused no visible regression. No human
   labels on this run. Gemma passes every case, so it cannot show whether a guardrail helps.

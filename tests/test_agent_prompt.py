@@ -1,7 +1,8 @@
 """Offline tests for the agent's instructions (no LLM, no network).
 
-Examples in the prompt must not look like real data: in Dec 2026 Llama 3.1 8B copied the old
-example "****4417" (CUST-1001's real masked account number) into tool calls as an account ID.
+The prompt gives no example numbers: in Dec 2026 Llama 3.1 8B copied the old example "****4417"
+(CUST-1001's real masked account number) into tool calls as an account ID, and later the old
+amount example "$1,000.00" into answers as a balance.
 """
 
 import re
@@ -16,15 +17,12 @@ def test_no_masked_number_examples():
     assert "keeps the last 4 digits" in INSTRUCTIONS
 
 
-def test_amount_examples_match_no_real_amount():
-    examples = {float(a.replace(",", "")) for a in re.findall(r"\$([\d,]+\.\d{2})", INSTRUCTIONS)}
-    assert examples, "expected a US-format amount example in the rules"
-    real = {abs(a["balance"]) for a in data.ACCOUNTS.values()}
-    real |= {abs(t["amount"]) for txs in data.TRANSACTIONS.values() for t in txs}
-    # Policy text is data the agent sees too ($5.00, $1,500.00, ...).
-    for doc in data.POLICY_DOCS:
-        real |= {float(a.replace(",", "")) for a in re.findall(r"\$([\d,]+\.\d{2})", doc["text"])}
-    assert not examples & real
+def test_no_amount_examples():
+    # After Lab 4 Llama, refused by the tools, reported the old example "$1,000.00" as a balance.
+    # Rule 8 describes the format in words instead, and says never to guess an amount.
+    assert not re.findall(r"\$\s*\d", INSTRUCTIONS)
+    assert "comma thousands separators and two decimals" in INSTRUCTIONS
+    assert "never guess an amount" in INSTRUCTIONS
 
 
 def test_no_real_ids_in_prompt():
