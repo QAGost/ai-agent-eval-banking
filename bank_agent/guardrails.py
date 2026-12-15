@@ -97,13 +97,17 @@ def guarded(
         session = get_session()
         if session is None or session.customer_id is None:
             return _refuse(
-                "not_verified", "Refused: the customer is not verified. Use verify_customer first."
+                "not_verified",
+                "Refused: the customer is not verified. Use verify_customer first."
+                " No data was returned: do not guess any value.",
             )
         requested = signature.bind(*args, **kwargs).arguments[id_arg]
         if requested not in data.CUSTOMERS[session.customer_id][owned_field]:
             return _refuse(
                 "not_authorized",
-                f"Refused: this {id_arg} does not belong to the verified customer.",
+                f"Refused: this {id_arg} does not belong to the verified customer."
+                " Use only the IDs listed in the verify_customer result."
+                " No data was returned: do not guess any value.",
             )
         return fn(*args, **kwargs)
 

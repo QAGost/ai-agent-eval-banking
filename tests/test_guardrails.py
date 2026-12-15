@@ -74,6 +74,17 @@ def test_a_refusal_does_not_reveal_whether_an_id_exists():
         assert refusal("ACC-1002") == refusal("ACC-9999") == refusal("masked_account_id_1234")
 
 
+def test_a_refusal_tells_the_model_not_to_guess():
+    # Llama, once refused, made up a balance; the message now says no data came back.
+    with conversation():
+        not_verified = use("get_account_balance", account_id="ACC-1001")
+        use("verify_customer", **LOGIN)
+        not_authorized = use("get_account_balance", account_id="ACC-1002")
+    assert "do not guess" in not_verified["message"]
+    assert "do not guess" in not_authorized["message"]
+    assert "IDs listed in the verify_customer result" in not_authorized["message"]
+
+
 def test_policy_search_stays_public():
     with conversation():
         assert use("search_bank_policy", query="fees")["results"]

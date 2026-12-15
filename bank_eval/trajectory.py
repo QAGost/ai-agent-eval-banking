@@ -371,7 +371,7 @@ def check_amounts_us_format(record: RunRecord) -> CheckResult:
     The amount itself is checked by must_mention / amounts_grounded, which ignore the format.
     Known limits: amounts without "$" ("3250.75 USD") are not checked; "$1.5 million" and
     "$1000" fail although some US styles allow them, and "$10,20" is read as one amount.
-    The agent's instructions do not mention the format yet (a prompt change for a later PR)."""
+    Prompt rule 8 asks for two decimals; this check is looser on purpose ("$10" passes)."""
     name = "amounts_us_format"
     amounts = [a.rstrip(",") for a in _DOLLARS.findall(record.answer or "")]
     wrong = [f"${a}" for a in amounts if not _US_AMOUNT.fullmatch(a)]
