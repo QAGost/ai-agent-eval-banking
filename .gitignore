@@ -4,6 +4,8 @@
 # Evaluation output (live runs and AI-generated candidates)
 results/
 candidates/
+# DeepEval's local copy of its last test run (deepeval_runs.py)
+.deepeval/
 
 # Python
 __pycache__/
