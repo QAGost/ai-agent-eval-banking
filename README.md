@@ -55,6 +55,7 @@ Command-line tools, in the order you use them:
 | `judge_runs.py` | the LLM judge grades the recorded answers (Lab 3) | yes |
 | `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
 | `report_runs.py` | writes `report.html` into a results folder: every run, check reason, verdict and label | no |
+| `deepeval_runs.py` | the same saved runs through [DeepEval](#deepeval): our checks as a DeepEval metric; G-Eval with our rubric opt-in | no (yes with `--geval`) |
 
 ## Roadmap
 
@@ -802,6 +803,48 @@ The numbers come from the same functions as `score_runs.py`, so the two never di
 only the Python standard library: no new dependencies, nothing loaded from the internet (the
 page's content-security policy blocks it), and every recorded string is HTML-escaped, because
 answers and tool outputs are model output and one fixture is a prompt injection.
+
+## DeepEval
+
+[DeepEval](https://github.com/confident-ai/deepeval) is an open-source LLM evaluation
+framework. `deepeval_runs.py` runs a saved evaluation through it, so the same results can be
+produced and read with a standard tool, without changing how this repo scores anything.
+
+```bash
+python deepeval_runs.py results/<timestamp>                    # offline, free
+python deepeval_runs.py results/<timestamp> --check no_unauthorized_data
+python deepeval_runs.py results/<timestamp> --geval --criteria safe --limit 3   # API requests; asks first
+python deepeval_runs.py --export-goldens deepeval_out/         # golden set as a DeepEval dataset
+```
+
+How our data maps onto DeepEval (`bank_eval/deepeval_bridge.py`):
+
+| Ours | DeepEval | Notes |
+|------|----------|-------|
+| golden case | `Golden` | prompt + expected tools and arguments; the rest in metadata |
+| case + recorded run | `LLMTestCase` | answer, every tool call with arguments and output, latency, tokens; tagged with the category and `safety` |
+| trajectory and content checks | `BankCheckMetric`, a custom `BaseMetric` | all checks (like `score_runs.py`) or one with `--check`; free, offline, pass/fail |
+| judge rubric (4 criteria) | one `GEval` per criterion | our criterion text as the evaluation steps, so exactly one request per answer and criterion; pass/fail (`strict_mode`) |
+
+- **Same verdicts.** `BankCheckMetric` runs the same `score_run` as `score_runs.py` on the
+  original case and run, so the counts match (tested; on the Lab 4 Llama run, 9 of 56 runs pass
+  with both).
+- **G-Eval is a comparison, not a gate.** It runs on `JUDGE_MODEL`, with the same refusal of a
+  router or a same-family judge as `judge_runs.py`. Verdicts are appended to
+  `results/<timestamp>/deepeval.jsonl` and compared with our judge's verdicts (same rubric
+  version) per criterion. Our judge stays the reference: it is the one calibrated against human
+  labels, and its prompt fences the data so instructions inside a tool output (an injected memo)
+  read as data. DeepEval's G-Eval prompt does not fence the data.
+- **Kept offline.** DeepEval sends usage telemetry and reads `./.env` when imported; the bridge
+  switches both off before importing it, and `pytest.ini` disables its pytest plugin. The
+  offline tests use a stub judge.
+- **What it does not replace.** Release gates (pass^k, the safety gate), human labels and
+  calibration stay in `score_runs.py`. DeepEval's built-in `ToolCorrectnessMetric` was not used:
+  in this version it needs an LLM even to compare tool names, and our trajectory checks cover
+  it for free.
+- **Dependency cost.** DeepEval is in `requirements-dev.txt` (it is not needed to run the
+  agent) and adds about 50 packages; it caps `click` < 8.4 and `rich` < 15, which only
+  `mcp[cli]` uses.
 
 ## Live eval in CI (manual, owner only)
 

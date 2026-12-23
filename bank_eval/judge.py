@@ -377,17 +377,21 @@ def judge_config_from_env() -> dict:
 
 
 def make_live_judge(
-    config: dict, served_log: "ServedModelLog | None" = None, transport=None
+    config: dict,
+    served_log: "ServedModelLog | None" = None,
+    transport=None,
+    instructions: str = JUDGE_INSTRUCTIONS,
 ) -> JudgeFn:
     """The real judge (uses API requests): a tool-less agent, one model call per run.
-    transport: tests only, an httpx transport that fakes OpenRouter (no network)."""
+    transport: tests only, an httpx transport that fakes OpenRouter (no network).
+    instructions: our rubric by default; DeepEval's G-Eval passes its own (deepeval_bridge)."""
     from agents import Agent
 
     from bank_agent.agent import make_model, model_settings
 
     agent = Agent(
         name="Answer Judge",
-        instructions=JUDGE_INSTRUCTIONS,
+        instructions=instructions,
         model=make_model(0, served_log, transport, model=config["model"]),
         model_settings=model_settings(config),
     )
