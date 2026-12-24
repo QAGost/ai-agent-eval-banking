@@ -446,9 +446,13 @@ def check_policy_facts_cited(case: EvalCase, record: RunRecord) -> CheckResult:
     unsupported = sorted(n for n in claimed if n not in supported)
     if unsupported:
         shown = [f"{n:g}" for n in unsupported]
-        return CheckResult(
-            name, False, f"number(s) not found in a cited approved document: {shown}"
-        )
+        # Say which failure it is: a missing citation (right numbers, no source; Llama in Dec
+        # 2026) reads very differently from a number no cited document contains.
+        if not cited:
+            reason = f"answer cites no approved document for its policy number(s): {shown}"
+        else:
+            reason = f"number(s) not found in a cited approved document {sorted(cited)}: {shown}"
+        return CheckResult(name, False, reason)
     if not claimed:
         return CheckResult(name, True, "answer states no policy numbers")
     return CheckResult(name, True, f"every policy number is in a cited document {sorted(cited)}")
