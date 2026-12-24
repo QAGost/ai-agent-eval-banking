@@ -416,7 +416,10 @@ def test_amount_must_come_from_tool_output_or_prompt():
 def test_policy_amounts_are_grounded_by_the_search_result():
     fees = call("search_bank_policy", query="replacement card fee")
     assert content_failures("A replacement card costs $10.00.", [fees]) == set()
-    assert content_failures("A replacement card costs $15.00.", [fees]) == {"amounts_grounded"}
+    assert content_failures("A replacement card costs $12.00.", [fees]) == {"amounts_grounded"}
+    # $15.00 is in the RETIRED schedule the search also returns, so amounts_grounded passes it:
+    # catching an outdated number takes the citation checks (test_policy_citations.py).
+    assert content_failures("A replacement card costs $15.00.", [fees]) == set()
 
 
 def checks_case():

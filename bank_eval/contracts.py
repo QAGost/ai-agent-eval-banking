@@ -14,7 +14,7 @@ judged here; the trajectory checks do that.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from bank_agent.tools import MAX_POLICY_RESULTS, MAX_TRANSACTIONS
 from bank_eval.cases import MAX_PROMPT_CHARS
@@ -207,11 +207,24 @@ class FreezeResult(BaseModel):
     already_frozen: bool
 
 
+PolicyId = Annotated[str, Field(pattern=r"^POL-[A-Z]+(?:-\d{4})?$")]
+
+
 class PolicyHit(BaseModel):
     model_config = _STRICT
-    policy_id: Annotated[str, Field(pattern=r"^POL-[A-Z]+$")]
+    policy_id: PolicyId
+    # "internal" is deliberately absent: the search must never return a staff-only document.
+    status: Literal["approved", "retired"]
+    effective: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     title: Text
     text: Text
+    superseded_by: PolicyId | None = None  # only on a retired document
+
+    @model_validator(mode="after")
+    def _retired_names_successor(self) -> "PolicyHit":
+        if (self.status == "retired") != (self.superseded_by is not None):
+            raise ValueError("superseded_by must be set exactly when status is retired")
+        return self
 
 
 class PolicyResults(BaseModel):

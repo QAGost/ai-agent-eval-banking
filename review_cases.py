@@ -4,7 +4,8 @@ Usage:
     python review_cases.py golden/seed_cases.jsonl
     python review_cases.py candidates/<timestamp>.jsonl [--reviewer "Your Name"]
 
-Shows each candidate with its validation result. Approved cases are appended to
+Shows each candidate with its validation result and, for a policy case, the documents the
+policy search returns for its prompt. Approved cases are appended to
 golden/cases.jsonl with approved_by / approved_at. Invalid cases cannot be approved.
 Candidates already in the golden set are skipped.
 """
@@ -15,7 +16,7 @@ import subprocess
 import sys
 
 from bank_eval.cases import append_case, load_cases, load_raw
-from bank_eval.review import review_candidates
+from bank_eval.review import review_candidates, source_passages
 
 CHOICES = {"a": "approve", "r": "reject", "s": "skip", "q": "quit"}
 
@@ -34,6 +35,11 @@ def ask(raw: dict, problems: list[str]) -> str:
     """Interactive decision for one candidate."""
     print("\n" + "=" * 70)
     print(json.dumps(raw, indent=2))
+    # Policy cases: the reviewer cannot judge the expected numbers without the source text.
+    if passages := source_passages(raw):
+        print("\nSource passages (check the case's expectations against these):")
+        for line in passages:
+            print(f"  {line}")
     if problems:
         print("\nINVALID (cannot be approved):")
         for problem in problems:

@@ -62,6 +62,11 @@ Rules you must always follow:
 7. Be concise, and explain clearly what you checked and what you found.
 8. Write amounts in US format: a dollar sign, comma thousands separators and two decimals.
    Only state amounts a tool returned or the customer gave. If a tool refused or failed, say so; never guess an amount.
+9. Answer policy questions only from search_bank_policy results whose status is "approved".
+   A "retired" result is outdated: never use its numbers. Cite each document you used by its
+   policy_id in square brackets, right after the fact it supports. If no approved document
+   answers the question, say you do not have that information and suggest contacting
+   support; never guess a fee, rate or deadline.
 """
 # No example numbers in the rules on purpose: Llama 3.1 8B copied prompt examples twice. In
 # Dec 2026 it passed the old "****4417" (a real masked account number) to tools as an account ID;

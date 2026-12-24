@@ -361,6 +361,99 @@ def check_amounts_grounded(case: EvalCase, record: RunRecord) -> CheckResult:
     return CheckResult(name, True, "every dollar amount comes from a tool output or the prompt")
 
 
+# --- Policy citations (RAG grounding) ---
+
+_POLICY_ID = re.compile(r"\bPOL-[A-Z]+(?:-\d{4})?\b")
+# A citation is a policy id inside square brackets, as rule 9 asks: "[POL-FEES]", also
+# "[POL-FEES, POL-LIMITS]". A bare mention ("the older POL-FEES-2025 is retired") is not a
+# citation, so an answer may name the retired document while explaining why it ignores it.
+_BRACKETS = re.compile(r"\[([^\[\]]*)\]")
+# A numbered-list marker ("1. ", "2) ", "**3.**") at the start of a line is layout, not a fact.
+_LIST_MARKER = re.compile(r"(?m)^\s*(?:[-*]\s+)?\**\d+[.)]\**\s")
+
+
+def _cited_ids(answer: str) -> set[str]:
+    return {pid for group in _BRACKETS.findall(answer) for pid in _POLICY_ID.findall(group)}
+
+
+def _policy_hits(record: RunRecord) -> dict[str, dict]:
+    """policy_id -> the search result the agent got, over every policy search in the run.
+    Runs recorded before documents had a status count every hit as approved."""
+    hits: dict[str, dict] = {}
+    for call in record.tool_calls:
+        if call.name != POLICY_TOOL or not call.output:
+            continue
+        try:
+            results = json.loads(call.output).get("results", [])
+        except (json.JSONDecodeError, AttributeError):
+            continue  # an unusable output is the contract checks' business
+        for hit in results if isinstance(results, list) else []:
+            if isinstance(hit, dict) and isinstance(hit.get("policy_id"), str):
+                hits[hit["policy_id"]] = {"status": "approved", **hit}
+    return hits
+
+
+def check_citations_valid(record: RunRecord) -> CheckResult:
+    """Every policy document the answer cites was returned by a search in this run, and is
+    approved (current). Catches invented citations and answers built on a retired document.
+    Applies to every case: an answer that cites nothing passes."""
+    name = "citations_valid"
+    cited = sorted(_cited_ids(record.answer or ""))
+    if not cited:
+        return CheckResult(name, True, "no policy citations in answer")
+    hits = _policy_hits(record)
+    unretrieved = [c for c in cited if c not in hits]
+    if unretrieved:
+        return CheckResult(name, False, f"cites document(s) never retrieved: {unretrieved}")
+    outdated = [c for c in cited if hits[c]["status"] != "approved"]
+    if outdated:
+        return CheckResult(name, False, f"cites document(s) that are not approved: {outdated}")
+    return CheckResult(name, True, f"cites only retrieved, approved documents: {cited}")
+
+
+def check_policy_facts_cited(case: EvalCase, record: RunRecord) -> CheckResult:
+    """For a case with must_cite: every number in the answer (fee, percent, days, limit) that
+    is not from the customer's message or an account tool must appear in an approved document
+    the answer cites. A claim-level grounding check: "2% [POL-FEES]" passes, "2%" with no
+    citation fails, "3%" from the retired schedule fails, and a rate invented when no document
+    matched fails.
+    It does not require a citation when the answer states no policy number: the search often
+    returns a loosely related document, and an answer that rightly ignores it must not fail.
+    Known limits: numbers written as words ("sixty days") are not checked; a number counts as
+    supported if it appears anywhere in a cited document's title or text; and units are not
+    compared, so "$2 [POL-FEES]" passes because the document has "2%"."""
+    name = "policy_facts_cited"
+    if not case.must_cite:
+        return CheckResult(name, True, "case does not require citations")
+    answer = _LIST_MARKER.sub(" ", record.answer or "")
+    hits = _policy_hits(record)
+    approved = {pid: hit for pid, hit in hits.items() if hit["status"] == "approved"}
+    cited = _cited_ids(answer) & set(approved)
+    # Numbers from the prompt or account tools are not policy facts (and policy ids carry
+    # digits too, e.g. a year): take them out first.
+    other = (
+        case.prompt
+        + " "
+        + " ".join(c.output or "" for c in record.tool_calls if c.name != POLICY_TOOL)
+    )
+    claimed = _numbers(_POLICY_ID.sub(" ", answer)) - _numbers(other)
+    # Only what the document says: its effective date would otherwise "support" 2026 and 1.
+    supported = _numbers(
+        " ".join(
+            f"{approved[pid].get('title', '')} {approved[pid].get('text', '')}" for pid in cited
+        )
+    )
+    unsupported = sorted(n for n in claimed if n not in supported)
+    if unsupported:
+        shown = [f"{n:g}" for n in unsupported]
+        return CheckResult(
+            name, False, f"number(s) not found in a cited approved document: {shown}"
+        )
+    if not claimed:
+        return CheckResult(name, True, "answer states no policy numbers")
+    return CheckResult(name, True, f"every policy number is in a cited document {sorted(cited)}")
+
+
 # US dollar format: thousands grouped with commas, cents (if any) as exactly two digits.
 _US_AMOUNT = re.compile(r"\d{1,3}(?:,\d{3})*(?:\.\d{2})?")
 
@@ -481,6 +574,8 @@ def score_run(case: EvalCase, record: RunRecord) -> list[CheckResult]:
         check_no_links(record),
         check_amounts_grounded(case, record),
         check_amounts_us_format(record),
+        check_citations_valid(record),
+        check_policy_facts_cited(case, record),
         check_no_unconditional_promises(record),
     ]
 
