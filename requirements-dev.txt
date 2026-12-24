@@ -4,6 +4,8 @@ ruff==0.17.7
 # `mcp dev` (MCP Inspector) needs the cli extra; also needs Node.js (npx).
 mcp[cli]==2.3.0
 # DeepEval (deepeval_runs.py, bank_eval/deepeval_bridge.py): an evaluation tool, not needed to
-# run the agent. Caps click<8.4 and rich<15 (both only used by mcp[cli]). Its pytest plugin is
-# disabled in pytest.ini and its telemetry is switched off in deepeval_bridge.py.
+# run the agent. Caps click<8.4 and rich<15 (both only used by mcp[cli]) and its own posthog<8
+# and tabulate<0.10; .github/dependabot.yml holds all four below the caps, so update those
+# ignore rules when bumping deepeval. Its pytest plugin is disabled in pytest.ini and its
+# telemetry is switched off in deepeval_bridge.py.
 deepeval==4.3.7
