@@ -145,6 +145,8 @@ def test_cited_policy_number_passes():
 def test_uncited_policy_number_fails():
     result = check_policy_facts_cited(policy_case(), run("The fee is 2%.", search("foreign fee")))
     assert not result.passed and "['2']" in result.reason
+    # The reason names the failure: the number is right, the citation is missing.
+    assert "cites no approved document" in result.reason
 
 
 def test_number_from_the_retired_document_fails_even_when_cited():
@@ -209,6 +211,7 @@ def test_effective_date_does_not_support_a_number():
         policy_case(), run("The fee is 1% [POL-FEES].", search("foreign fee"))
     )
     assert not result.passed and "['1']" in result.reason
+    assert "not found in a cited approved document ['POL-FEES']" in result.reason
 
 
 def test_malformed_search_output_is_skipped_not_a_crash():
