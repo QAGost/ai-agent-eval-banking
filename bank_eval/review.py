@@ -29,9 +29,17 @@ def source_passages(raw: dict) -> list[str]:
     prompt = raw.get("prompt")
     if not isinstance(expected, list) or POLICY_TOOL not in expected or not isinstance(prompt, str):
         return []
-    hits = json.loads(search_bank_policy(prompt)).get("results", [])
-    lines = [f"{POLICY_TOOL} returns for this prompt:"]
-    lines += [f"  [{h['policy_id']}] {h['status']}: {h['text']}" for h in hits] or ["  (nothing)"]
+    reply = json.loads(search_bank_policy(prompt))
+    lines = [
+        f"{POLICY_TOOL} returns for the prompt as written (a live agent may search differently):"
+    ]
+    if "error" in reply:  # e.g. a prompt of stopwords only: show why, not "(nothing)"
+        lines.append(f"  error: {reply.get('message') or reply['error']}")
+    else:
+        hits = reply.get("results", [])
+        lines += [f"  [{h['policy_id']}] {h['status']}: {h['text']}" for h in hits] or [
+            "  (nothing)"
+        ]
     hidden = [d for d in data.POLICY_DOCS if d["status"] not in data.PUBLIC_POLICY_STATUSES]
     if hidden:
         lines.append("Staff-only documents, never returned by the search:")

@@ -340,4 +340,11 @@ def test_review_shows_the_source_passages_of_a_policy_case(seed_cases):
 def test_review_shows_no_passages_for_other_or_malformed_candidates(seed_cases):
     assert source_passages(seed_cases["balance-001"].model_dump()) == []
     assert source_passages({"expected_tools": "search_bank_policy", "prompt": 5}) == []
+    assert source_passages({"expected_tools": ["search_bank_policy"], "prompt": ["fees"]}) == []
     assert source_passages({}) == []
+
+
+def test_review_shows_why_a_policy_search_found_nothing():
+    lines = source_passages({"expected_tools": ["search_bank_policy"], "prompt": "what is the"})
+    assert any(line.startswith("  error:") for line in lines)
+    assert "  (nothing)" not in lines
