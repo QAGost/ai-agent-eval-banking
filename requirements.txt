@@ -3,7 +3,7 @@
 openai-agents==0.27.0
 python-dotenv==1.2.4
 # Imported directly by our code/tests, so declared explicitly (not just via openai-agents):
-openai==3.66.0
+openai==3.72.0
 httpx2==2.18.1
 pydantic==2.14.4
 mcp==2.3.0  # mock bank MCP server + client (bank_mcp/)
