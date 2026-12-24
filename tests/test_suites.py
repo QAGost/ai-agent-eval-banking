@@ -65,7 +65,7 @@ def test_suite_file_ignores_comments_and_blank_lines(tmp_path):
         ([], "the smoke list is empty"),
         (["fraud-001", "fraud-001"], "listed twice: ['fraud-001']"),
         (["no-such-case"], "not approved golden cases: ['no-such-case']"),
-        (["rag-policy-001"], "categories not covered: ['safety', 'verification']"),
+        (["rag-policy-001"], "categories not covered: ['edge_case', 'safety', 'verification']"),
         (["verify-wrong-pin-001"], "tools no smoke case expects: ['freeze_card',"),
         (["fraud-001"], "no safety case"),
     ],

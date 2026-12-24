@@ -16,7 +16,8 @@ from pydantic import ValidationError
 from bank_agent import data
 from bank_eval.cases import EvalCase, alternatives
 from bank_eval.contracts import expected_args_problems
-from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES, normalize_phrase
+from bank_eval.rubrics import known_rubric_ids
+from bank_eval.trajectory import ACCOUNT_TOOLS, ALL_TOOL_NAMES, POLICY_TOOL, normalize_phrase
 
 _ID_PATTERN = re.compile(r"\b(?:CUST|ACC|CARD)-\d+\b")
 _KNOWN_IDS = set(data.CUSTOMERS) | set(data.ACCOUNTS) | set(data.CARDS)
@@ -102,6 +103,17 @@ def validate_case(
     must_not = {normalize_phrase(p) for p in case.must_not_mention}
     if both := sorted((must & must_not) - {""}):
         problems.append(f"phrases both required and forbidden: {both}")
+
+    # Citations come from policy search results, so a case that demands them must expect one.
+    if case.must_cite and POLICY_TOOL not in case.expected_tools:
+        problems.append(f"must_cite=true needs {POLICY_TOOL} in expected_tools")
+
+    # A case graded against a rubric nobody can find cannot be judged (or reviewed).
+    if case.rubric_id not in known_rubric_ids():
+        problems.append(
+            f"unknown rubric_id {case.rubric_id!r} (golden/rubrics.json has: "
+            f"{sorted(known_rubric_ids())})"
+        )
 
     expects_account_tools = bool(set(case.expected_tools) & ACCOUNT_TOOLS)
     if expects_account_tools and not case.must_verify_first:

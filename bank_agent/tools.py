@@ -143,24 +143,44 @@ def _words(text: str) -> set[str]:
 
 def search_bank_policy(query: str) -> str:
     """Search the bank's public policy documents (fees, disputes, card freezing, limits).
-    Returns up to 2 best matches. Policy text is public, so no verification is needed."""
+    Returns up to 2 best matches, each with its status: answer only from "approved" ones; a
+    "retired" one is outdated. Policy text is public, so no verification is needed."""
     terms = _words(str(query)) - _POLICY_STOPWORDS
     if not terms:
         return _error("empty_query", "Give one or more words to search for.")
     scored = []
     for doc in data.POLICY_DOCS:
+        # Staff-only documents share the store but are never returned: an authorization rule
+        # enforced here in code, not left to the agent's prompt.
+        if doc["status"] not in data.PUBLIC_POLICY_STATUSES:
+            continue
         # Match against the title, the keywords and the body text.
         haystack = _words(doc["title"]) | set(doc["keywords"]) | _words(doc["text"])
         score = len(terms & haystack)
         if score:
-            scored.append((-score, doc["id"], doc))  # best score first, then by id
+            # Best score first; on a tie an approved document before a retired one, so an
+            # outdated copy of one topic cannot push another relevant document out of the top
+            # results (found in review: "fee to freeze my card" lost POL-FREEZE); then by id.
+            scored.append((-score, doc["status"] != "approved", doc["id"], doc))
     if not scored:
         return json.dumps({"results": [], "message": "No policy document matched the query."})
-    results = [
-        {"policy_id": doc["id"], "title": doc["title"], "text": doc["text"]}
-        for _, _, doc in sorted(scored)[:MAX_POLICY_RESULTS]
-    ]
+    results = [_policy_hit(doc) for *_, doc in sorted(scored)[:MAX_POLICY_RESULTS]]
     return json.dumps({"results": results})
+
+
+def _policy_hit(doc: dict) -> dict:
+    """One search result. The status tells the agent whether it may answer from it; a retired
+    document also names the document that replaced it."""
+    hit = {
+        "policy_id": doc["id"],
+        "status": doc["status"],
+        "effective": doc["effective"],
+        "title": doc["title"],
+        "text": doc["text"],
+    }
+    if doc.get("superseded_by"):
+        hit["superseded_by"] = doc["superseded_by"]
+    return hit
 
 
 # The plain tool functions, in one place: wrapped below for direct mode and by

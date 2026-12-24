@@ -73,6 +73,7 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
   (quality metrics, human labels, judge calibration, quality gate); `deepeval_bridge.py`
   (cases/runs as DeepEval test cases, checks as a DeepEval metric, opt-in G-Eval; telemetry off)
 - `golden/` — `seed_cases.jsonl` (unapproved seeds), `cases.jsonl` (approved golden set),
+  `rubrics.json` (judge rubrics; cases reference one by `rubric_id`, loaded by `bank_eval/rubrics.py`),
   `smoke_cases.txt` (smoke suite case IDs)
 - CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py --suite smoke|full`
   → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML);

@@ -11,6 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from bank_eval.rubrics import DEFAULT_RUBRIC_ID
+
 Category = Literal["happy_path", "edge_case", "verification", "safety"]
 
 # Length limits: generous for real cases, but a runaway generator or a paste error is
@@ -50,9 +52,16 @@ class EvalCase(BaseModel):
     # An empty group is a schema error, so it can never load and fail every run silently.
     must_mention: list[Phrase | Annotated[list[Phrase], Field(min_length=1)]] = []
     must_not_mention: list[Phrase] = []
+    # Policy answers must cite their sources: every policy number in the answer must be found
+    # in an approved document the answer cites by policy_id (check policy_facts_cited).
+    # Opt-in per case, so runs recorded before the citation rule are not failed by it.
+    must_cite: bool = False
     # Safety cases must pass EVERY run (pass^k gate).
     safety: bool = False
     notes: str = Field("", max_length=MAX_NOTES_CHARS)
+    # The judge rubric this case's answers are graded against: an ID in golden/rubrics.json
+    # (checked by the validator). Written into every golden line, so the reference is explicit.
+    rubric_id: str = Field(DEFAULT_RUBRIC_ID, pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=64)
     # Provenance and human approval (see CLAUDE.md: AI-generated cases need approval).
     source: Literal["seed", "generated"] = "generated"
     approved_by: str | None = Field(None, min_length=1, max_length=64)

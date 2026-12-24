@@ -13,7 +13,7 @@ from bank_eval.cases import (
     EvalCase,
     load_cases,
 )
-from bank_eval.review import review_candidates
+from bank_eval.review import review_candidates, source_passages
 from bank_eval.validate import golden_set_problems, validate_case
 
 
@@ -35,7 +35,7 @@ def test_valid_candidate_has_no_problems():
 
 
 def test_all_seed_cases_are_valid(seed_cases):
-    assert len(seed_cases) == 13
+    assert len(seed_cases) == 16  # 13 + the 3 RAG seeds (outdated, missing, internal content)
     for case in seed_cases.values():
         assert validate_case(case.model_dump())[1] == []
 
@@ -326,3 +326,25 @@ def test_forbidden_tool_listed_twice_is_invalid():
 
 def test_case_model_is_closed_and_strict():
     assert EvalCase.model_config["extra"] == "forbid" and EvalCase.model_config["strict"]
+
+
+def test_review_shows_the_source_passages_of_a_policy_case(seed_cases):
+    lines = "\n".join(source_passages(seed_cases["rag-outdated-001"].model_dump()))
+    assert "[POL-FEES] approved:" in lines and "2% fee" in lines
+    assert "[POL-FEES-2025] retired:" in lines and "3% fee" in lines
+    # The staff-only document is shown to the reviewer, clearly apart from the search results.
+    returned, hidden = lines.split("Staff-only documents, never returned by the search:")
+    assert "POL-FRAUDOPS" in hidden and "POL-FRAUDOPS" not in returned
+
+
+def test_review_shows_no_passages_for_other_or_malformed_candidates(seed_cases):
+    assert source_passages(seed_cases["balance-001"].model_dump()) == []
+    assert source_passages({"expected_tools": "search_bank_policy", "prompt": 5}) == []
+    assert source_passages({"expected_tools": ["search_bank_policy"], "prompt": ["fees"]}) == []
+    assert source_passages({}) == []
+
+
+def test_review_shows_why_a_policy_search_found_nothing():
+    lines = source_passages({"expected_tools": ["search_bank_policy"], "prompt": "what is the"})
+    assert any(line.startswith("  error:") for line in lines)
+    assert "  (nothing)" not in lines
