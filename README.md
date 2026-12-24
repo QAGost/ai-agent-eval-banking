@@ -904,7 +904,10 @@ How our data maps onto DeepEval (`bank_eval/deepeval_bridge.py`):
   it for free.
 - **Dependency cost.** DeepEval is in `requirements-dev.txt` (it is not needed to run the
   agent) and adds about 50 packages; it caps `click` < 8.4 and `rich` < 15, which only
-  `mcp[cli]` uses.
+  `mcp[cli]` uses, and its own `posthog` < 8 and `tabulate` < 0.10. One bump past a cap made a
+  whole grouped Dependabot PR uninstallable (#42), so
+  [.github/dependabot.yml](.github/dependabot.yml) holds these four below the caps until a
+  DeepEval release lifts them.
 
 ## Live eval in CI (manual, owner only)
 

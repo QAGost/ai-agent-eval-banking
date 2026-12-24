@@ -13,6 +13,19 @@ updates:
     groups:
       python-dependencies:
         patterns: ["*"]
+    # deepeval==4.3.7 (requirements-dev.txt) caps these four. One bump past a cap makes the
+    # whole grouped PR uninstallable (Dec 2026, PR #42), so they are held below it.
+    # Remove each rule when a deepeval release lifts its cap (check its requires_dist on PyPI);
+    # if a new deepeval needs one of these at or above the cap, its rule must go in that bump.
+    ignore:
+      - dependency-name: click
+        versions: [">=8.4.0"]
+      - dependency-name: rich
+        versions: [">=15.0.0"]
+      - dependency-name: posthog
+        versions: [">=8.0.0"]
+      - dependency-name: tabulate
+        versions: [">=0.10.0"]
 
   - package-ecosystem: github-actions
     directory: "/"
