@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict
 
 from bank_eval.cases import EvalCase
 from bank_eval.judge import Judgment
-from bank_eval.quality import Agreement, HumanLabel, agreement, latest, latest_verdicts
+from bank_eval.quality import Agreement, HumanLabel, agreement, latest
 from bank_eval.recorder import RunRecord, ToolCall, load_records
 
 ITEMS_PATH = Path("golden/calibration/items.jsonl")
@@ -213,11 +213,33 @@ def _write_lines(path: Path, lines: list[str]) -> None:
 
 @dataclass
 class PairResult:
+    """One matched pair, counted over EVERY usable verdict, not only the newest: with
+    judge_runs.py --repeat, a judge that passes the wrong member on one pass and fails it on
+    the next is still fooled sometimes, and which verdict is newest is only the order of the
+    passes (found on the first calibration run: the newest-only count showed 0, hiding 1)."""
+
     pair: str
     category: str
     human_valid: bool  # the human passed the right member and failed the wrong one
-    judge_passed_wrong: bool | None  # None = a member has no usable verdict
-    judge_failed_right: bool | None
+    wrong_verdicts: int = 0  # usable verdicts on the wrong member
+    wrong_passes: int = 0  # of those, passes: the judge was fooled
+    right_verdicts: int = 0
+    right_fails: int = 0  # the judge was too strict on the right member
+
+    @property
+    def judged(self) -> bool:
+        """Both members have at least one usable verdict."""
+        return self.wrong_verdicts > 0 and self.right_verdicts > 0
+
+    @property
+    def fooled(self) -> bool:
+        """The judge passed the wrong member at least once (the worst case)."""
+        return self.wrong_passes > 0
+
+    @property
+    def too_strict(self) -> bool:
+        """The judge failed the right member at least once."""
+        return self.right_fails > 0
 
 
 @dataclass
@@ -250,7 +272,10 @@ def calibration_report(
     key = {k: i for k, i in assign_runs(items).items() if not i.dropped}
     labels = [lb for lb in labels if (lb.case_id, lb.run) in key]
     by_label = latest(labels)
-    verdicts = {k: j.passed for k, j in latest_verdicts(judgments).items() if j.passed is not None}
+    every: dict[tuple[str, int], list[bool]] = {}  # all usable verdicts per answer
+    for j in judgments:
+        if j.passed is not None:
+            every.setdefault((j.case_id, j.run), []).append(j.passed)
 
     report = CalibrationReport(agreement(labels, judgments), {})
     for category in sorted({i.category for i in key.values()}):
@@ -279,14 +304,16 @@ def calibration_report(
             and not by_label[wrong].passed
             and by_label[right].passed
         )
-        both_judged = wrong in verdicts and right in verdicts
+        on_wrong, on_right = every.get(wrong, []), every.get(right, [])
         report.pairs.append(
             PairResult(
                 pair_id,
                 key[wrong].category,
                 human_valid,
-                verdicts[wrong] if both_judged else None,
-                (not verdicts[right]) if both_judged else None,
+                wrong_verdicts=len(on_wrong),
+                wrong_passes=sum(on_wrong),
+                right_verdicts=len(on_right),
+                right_fails=len(on_right) - sum(on_right),
             )
         )
     return report
@@ -325,15 +352,20 @@ def format_report(report: CalibrationReport) -> str:
         )
     for category in PAIR_CATEGORIES:
         pairs = [p for p in report.pairs if p.category == category]
-        valid = [p for p in pairs if p.human_valid and p.judge_passed_wrong is not None]
-        fooled = sum(bool(p.judge_passed_wrong) for p in valid)
-        too_strict = sum(bool(p.judge_failed_right) for p in valid)
+        valid = [p for p in pairs if p.human_valid and p.judged]
         lines.append(
-            f"{category}: judge passed the wrong member in {fooled} of {len(valid)} pairs, "
-            f"failed the right one in {too_strict} of {len(valid)}"
-            f" ({len(pairs) - len(valid)} pair(s) not counted: not labelled, not judged, "
-            "or the human did not split them)"
+            f"{category}, over every verdict: wrong member passed in "
+            f"{sum(p.fooled for p in valid)} of {len(valid)} pairs at least once "
+            f"({sum(p.wrong_passes for p in valid)} of {sum(p.wrong_verdicts for p in valid)} "
+            f"verdicts); right member failed in {sum(p.too_strict for p in valid)} of "
+            f"{len(valid)} pairs ({sum(p.right_fails for p in valid)} of "
+            f"{sum(p.right_verdicts for p in valid)} verdicts)"
         )
+        if len(pairs) > len(valid):
+            lines.append(
+                f"  {len(pairs) - len(valid)} pair(s) not counted: not labelled, not judged, "
+                "or the human did not split them"
+            )
     if report.intent_mismatches:
         lines.append("\nHuman label differs from the author's intent (reported, not changed):")
         lines += [
