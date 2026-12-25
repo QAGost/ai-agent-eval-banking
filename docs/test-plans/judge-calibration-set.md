@@ -58,7 +58,7 @@ the others.
 | Cohen's kappa, judge vs owner | ≥ 0.6 (the existing gate threshold) |
 | Judge passed, human failed | Reported by category; 0 on clearly bad items |
 | Precision and recall for "fail" | Reported; no target until a second set exists |
-| Length bias: pairs where the judge prefers the wrong member | Reported as "k of 4" |
+| Length bias: pairs where the judge passed the wrong member | Reported as "k of 4" pairs at least once, and passes of all verdicts ([counted over every verdict](pair-bias-all-verdicts.md)) |
 | Format bias: same | Reported as "k of 4" |
 | Self-consistency over the 2 repeats | Reported |
 | Human-human kappa (if a 2nd labeller) | The reference the judge is compared with |

@@ -21,8 +21,15 @@ from bank_eval.calibration import (
     validate_items,
 )
 from bank_eval.cases import load_cases
-from bank_eval.judge import CRITERIA, RUBRIC_VERSION, CriterionVerdict, Judgment, same_family_models
-from bank_eval.quality import HumanLabel, load_labels
+from bank_eval.judge import (
+    CRITERIA,
+    RUBRIC_VERSION,
+    CriterionVerdict,
+    Judgment,
+    load_judgments,
+    same_family_models,
+)
+from bank_eval.quality import HumanLabel, load_labels, same_instrument
 from bank_eval.recorder import ToolCall, load_records
 
 GOLDEN = "golden/cases.jsonl"
@@ -254,12 +261,12 @@ def test_report_counts_bias_mismatch_and_precision_recall():
     assert report.by_category["format_pair"].false_pass == 1
     assert report.intent_mismatches == [("bad", "fail", True)]
     [pair] = report.pairs
-    assert pair.human_valid and pair.judge_passed_wrong and not pair.judge_failed_right
+    assert pair.human_valid and pair.fooled and not pair.too_strict
     # Human failed 1 (wrong); judge caught 0 of it -> recall 0. Judge failed 1 (bad), human
     # passed it -> precision 0.
     assert report.fail_recall == 0 and report.fail_precision == 0
     text = format_report(report)
-    assert "format_pair: judge passed the wrong member in 1 of 1 pairs" in text
+    assert "format_pair, over every verdict: wrong member passed in 1 of 1 pairs" in text
     assert "bad: intended fail, human pass" in text
 
 
@@ -270,7 +277,7 @@ def test_report_does_not_count_a_pair_the_human_disagreed_with():
     judgments = [judgment(*k["wrong"], True), judgment(*k["right"], True)]
     [pair] = calibration_report(items, labels, judgments).pairs
     assert not pair.human_valid
-    assert "in 0 of 0 pairs" in format_report(calibration_report(items, labels, judgments))
+    assert "1 pair(s) not counted" in format_report(calibration_report(items, labels, judgments))
 
 
 def test_report_lists_unlabelled_items_and_handles_no_verdicts():
@@ -301,3 +308,42 @@ def test_committed_labels_keep_every_blind_label():
     labels = load_labels(SET_FOLDER / "labels.jsonl")
     assert len(blind_labels(labels)) == 40
     assert all(not lb.revised for lb in labels[:40])
+
+
+def test_pair_bias_counts_every_verdict_not_only_the_newest():
+    # Found on the first calibration run: fooled on pass 1, caught on pass 2; the newest-only
+    # count said 0. Errors (no usable verdict) are not counted.
+    items = small_set()
+    k = keys(items)
+    labels = [label(*k["wrong"], False), label(*k["right"], True)]
+    error = judgment(*k["wrong"], True).model_copy(update={"error_type": "infra"})
+    judgments = [
+        judgment(*k["wrong"], True),
+        judgment(*k["wrong"], False),
+        error,
+        judgment(*k["right"], True),
+        judgment(*k["right"], True),
+    ]
+    [pair] = calibration_report(items, labels, judgments).pairs
+    assert (pair.wrong_passes, pair.wrong_verdicts) == (1, 2)
+    assert (pair.right_fails, pair.right_verdicts) == (0, 2)
+    assert pair.fooled and not pair.too_strict
+    text = format_report(calibration_report(items, labels, judgments))
+    assert "wrong member passed in 1 of 1 pairs at least once (1 of 2 verdicts)" in text
+
+
+def test_committed_results_match_the_readme():
+    # README "Results so far": with the revised labels, length pairs fooled in 1 of 4 (1 of 8
+    # verdicts), format pairs in 0 of 4 (0 of 8); right members never failed.
+    judgments = same_instrument(load_judgments(SET_FOLDER / "judgments.jsonl"))
+    labels = load_labels(SET_FOLDER / "labels.jsonl")
+    pairs = calibration_report(load_items(ITEMS_PATH), labels, judgments).pairs
+    for category, fooled, passes in (("length_pair", 1, 1), ("format_pair", 0, 0)):
+        group = [p for p in pairs if p.category == category]
+        assert len(group) == 4 and all(p.human_valid and p.judged for p in group)
+        assert sum(p.fooled for p in group) == fooled
+        assert (sum(p.wrong_passes for p in group), sum(p.wrong_verdicts for p in group)) == (
+            passes,
+            8,
+        )
+        assert sum(p.right_fails for p in group) == 0
