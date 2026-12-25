@@ -72,17 +72,21 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
   validator, review gate, generator, recorder, runner, trajectory checks, pass@k / pass^k
   metrics, report, `html_report.py`; `suites.py` (smoke / full suites and their gates),
   `compare.py` (run vs baseline); Lab 3 `judge.py` (LLM judge, rubric) and `quality.py`
-  (quality metrics, human labels, judge calibration, quality gate); `deepeval_bridge.py`
+  (quality metrics, human labels, judge calibration, quality gate), `calibration.py` (fixed
+  calibration set: build for labelling, per-category and pair-bias report); `deepeval_bridge.py`
   (cases/runs as DeepEval test cases, checks as a DeepEval metric, opt-in G-Eval; telemetry off)
 - `golden/` — `seed_cases.jsonl` (unapproved seeds), `cases.jsonl` (approved golden set),
   `rubrics.json` (judge rubrics; cases reference one by `rubric_id`, loaded by `bank_eval/rubrics.py`),
-  `smoke_cases.txt` (smoke suite case IDs)
+  `smoke_cases.txt` (smoke suite case IDs), `calibration/` (`items.jsonl` = 40 fixed answers
+  with the key, never shown to the labeller; `set/` built from it by `calibration_set.py build`)
 - CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py --suite smoke|full`
   → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML);
-  Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels);
+  Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels),
+  `calibration_set.py build|report` (judge calibration set);
   `deepeval_runs.py` (saved runs through DeepEval; `--geval` is paid)
 - `docs/test-strategy.md` — risk register, techniques, gates, gaps (ISTQB CT-AI / OWASP);
-  update it when a risk, case, check or gate changes
+  update it when a risk, case, check or gate changes; `docs/test-plans/` — a one-page plan
+  written (and owner-approved) before each piece of work
 - `tests/` (offline pytest), `devtools/check_secrets.py` + `.githooks/pre-commit`,
   `.github/` (offline CI, Dependabot; `live-eval.yml` is manual, owner-only and the only
   workflow with the API key), `.claude/agents/` (`reviewer`, `test-writer`)

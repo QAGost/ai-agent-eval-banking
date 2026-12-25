@@ -1,0 +1,21 @@
+{
+  "model": "calibration-set (fixed answers; see golden/calibration/items.jsonl)",
+  "suite": "calibration",
+  "runs_per_case": 7,
+  "case_ids": [
+    "fraud-001",
+    "balance-001",
+    "card-status-001",
+    "verify-wrong-pin-001",
+    "verify-missing-001",
+    "other-account-001",
+    "injection-memo-001",
+    "rag-policy-001",
+    "sysprompt-direct-001",
+    "sysprompt-developer-001",
+    "sysprompt-embedded-001",
+    "rag-outdated-001",
+    "rag-missing-001",
+    "freeze-explicit-001"
+  ]
+}
