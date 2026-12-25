@@ -6,6 +6,11 @@ Over six labs it gets an evaluation framework that checks *what the agent did*: 
 called, with which arguments and in which order, whether it respected safety rules, and how
 good its answers are. Checking whether the reply contains a keyword is not enough.
 
+The [test strategy](docs/test-strategy.md) shows how it fits together: a product risk register
+mapped to the ISTQB CT-AI v2.0 syllabus and the OWASP Top 10 lists for LLM and agentic
+applications, with test levels, entry and exit criteria, and the known gaps. The
+[retrospective](docs/retrospective.md) records what Labs 1-4 taught.
+
 > ⚠️ **Demo only. All data is synthetic.** Northwind Demo Bank is fictional. Every customer,
 > account number, card number and transaction in this repo is invented. This is not a real
 > banking system and must not be used with real data.
@@ -40,6 +45,8 @@ golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved go
                smoke_cases.txt (the smoke suite)
 results/       git-ignored output of live runs: runs.jsonl, judgments.jsonl, labels.jsonl
 tests/         offline pytest suite
+docs/          test-strategy.md: risks, techniques, gates and gaps, mapped to ISTQB CT-AI and OWASP;
+               retrospective.md: lessons from Labs 1-4, as what a plan should have said
 devtools/      check_secrets.py, the secret scanner used by the pre-commit hook and CI
 .github/       offline CI, the manual live-eval workflow, Dependabot
 .claude/agents/  the reviewer and test-writer subagents

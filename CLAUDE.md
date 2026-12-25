@@ -81,6 +81,8 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
   → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML);
   Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels);
   `deepeval_runs.py` (saved runs through DeepEval; `--geval` is paid)
+- `docs/test-strategy.md` — risk register, techniques, gates, gaps (ISTQB CT-AI / OWASP);
+  update it when a risk, case, check or gate changes
 - `tests/` (offline pytest), `devtools/check_secrets.py` + `.githooks/pre-commit`,
   `.github/` (offline CI, Dependabot; `live-eval.yml` is manual, owner-only and the only
   workflow with the API key), `.claude/agents/` (`reviewer`, `test-writer`)
