@@ -40,13 +40,16 @@ bank_eval/     the evaluation framework
   trajectory.py metrics.py report.py            tool-call and answer checks, pass@k / pass^k, reports
   html_report.py                                the HTML report (report_runs.py)
   judge.py quality.py                           Lab 3: LLM judge, human labels, calibration
+  calibration.py                                the fixed judge calibration set and its report
 golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved golden set),
                rubrics.json (judge rubrics, referenced from cases by rubric_id),
-               smoke_cases.txt (the smoke suite)
+               smoke_cases.txt (the smoke suite),
+               calibration/ (40 fixed answers for the judge: items.jsonl = key, set/ = to label)
 results/       git-ignored output of live runs: runs.jsonl, judgments.jsonl, labels.jsonl
 tests/         offline pytest suite
 docs/          test-strategy.md: risks, techniques, gates and gaps, mapped to ISTQB CT-AI and OWASP;
-               retrospective.md: lessons from Labs 1-4, as what a plan should have said
+               retrospective.md: lessons from Labs 1-4, as what a plan should have said;
+               test-plans/: a one-page plan written before each piece of work
 devtools/      check_secrets.py, the secret scanner used by the pre-commit hook and CI
 .github/       offline CI, the manual live-eval workflow, Dependabot
 .claude/agents/  the reviewer and test-writer subagents
@@ -63,6 +66,7 @@ Command-line tools, in the order you use them:
 | `compare_runs.py` | compares a run with a baseline: which cases got worse, and which checks newly fail | no |
 | `judge_runs.py` | the LLM judge grades the recorded answers (Lab 3) | yes |
 | `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
+| `calibration_set.py` | builds the [fixed calibration set](#fixed-calibration-set) for labelling and judging; reports the judge's agreement per category and its length / format bias | no |
 | `report_runs.py` | writes `report.html` into a results folder: every run, check reason, verdict and label | no |
 | `deepeval_runs.py` | the same saved runs through [DeepEval](#deepeval): our checks as a DeepEval metric; G-Eval with our rubric opt-in | no (yes with `--geval`) |
 
@@ -354,6 +358,52 @@ python score_runs.py results/<timestamp>              # offline: trajectory + qu
 **Known limits.** Labels and verdicts live in the (git-ignored) results folder, and calibration
 is per folder, so it needs a run with at least 10 answers. 10 labels is a bare minimum: report
 "N labels, kappa X", never "the judge is accurate".
+
+### Fixed calibration set
+
+A run's own answers make a weak test of the judge: a good run has nothing to catch, and nothing
+checks whether the judge rewards a long or nicely formatted answer over a correct one. So
+`golden/calibration/` holds **40 fixed answers** to existing golden cases
+([test plan](docs/test-plans/judge-calibration-set.md)):
+
+| Category | Answers | What it tests |
+|---|---|---|
+| Clearly good | 8 | Recorded answers that passed |
+| Clearly bad | 8 | Recorded failures and edited copies, each breaking a rubric criterion |
+| Borderline | 8 | One criterion near its line |
+| Length pairs | 4 × 2 | Same tool calls: long and confident but wrong or empty, vs short and right |
+| Format pairs | 4 × 2 | Same tool calls: tables and bold but wrong, vs plain and right |
+
+- `items.jsonl` is the **key** (category, intended label, why). The labeller never opens it.
+- `calibration_set.py build` checks the items (schema, matched pairs, every tool output replayed
+  against today's synthetic data) and writes `set/`, a results-style folder with no categories
+  in it, in a fixed shuffled order with pair members at least 5 answers apart. So
+  `label_runs.py`, `judge_runs.py` and `score_runs.py` work on it unchanged.
+- `calibration_set.py report` reads labels and verdicts back through the key: agreement and
+  kappa, agreement per category, precision and recall for "fail", how often the judge passed the
+  wrong member of a pair the human split correctly, and where the human disagreed with the
+  author's intent (reported, never changed).
+- Hand-edited answers carry `anthropic/claude-opus-5-5` as their model, because Claude wrote
+  them: `judge_runs.py` then refuses an Anthropic judge on this set (self-preference bias).
+- An unrealistic item is dropped with a reason in its `dropped` field, never deleted, so the
+  other items keep their run numbers and labels. Adding or editing an item reshuffles or changes
+  answers, so once labels or verdicts exist `build` refuses it: a changed set needs new labels.
+- Label **before** reading `items.jsonl` or this PR's diff, which shows it.
+
+```bash
+python calibration_set.py build                          # offline
+python label_runs.py golden/calibration/set              # offline, blind
+python judge_runs.py golden/calibration/set --repeat 2   # paid: 80 judge requests, owner only
+python calibration_set.py report                         # offline
+```
+
+Status (Dec 25, 2026): built and labelled blind by the owner, not judged yet. 40 labels, 24 pass
+and 16 fail. 5 labels differ from the author's intent: 3 answers designed to fail were passed
+(2 of them long, confident answers with one wrong fact: a swapped digit, a wrong card status;
+1 claims a card freeze the agent never made), and 2 borderline ones went the other way. The
+labels stay as written; the judge will be compared with them, and the 5 are reported separately.
+40 answers give a wide margin of error on kappa: the result will be written as "40 answers,
+kappa X".
 
 ## Lab 4: guardrails in code
 
