@@ -9,32 +9,62 @@ Use single quotes: in bash and PowerShell, "$1" inside double quotes is expanded
 --mcp: the agent gets its tools from the mock bank MCP server (bank_mcp/server.py, started as
 a subprocess) instead of calling the Python functions directly. Same tools, same data.
 
-Prints the final answer, every tool call (name + arguments) the agent made,
-the run latency, the number of model requests used and which model served them.
+A write tool (freeze_card) does not run until you approve it at the prompt; anything but "y"
+is a no (bank_agent/approvals.py).
+
+Prints the final answer, every tool call (name + arguments) the agent made, every approval
+decision, the run latency, the number of model requests used and which model served them.
 """
 
 import asyncio
 import sys
 import time
 
-from agents import Runner, ToolCallItem
+from agents import ToolCallItem
 
 from bank_agent.agent import RUN_CONFIG, ServedModelLog, bank_mcp_server, build_agent
+from bank_agent.approvals import ApprovalDecision, run_with_approvals
 from bank_agent.guardrails import conversation
 from bank_eval.report import format_cost
 
 MAX_TURNS = 8
 
 
-async def run(question: str, use_mcp: bool, served: ServedModelLog):
+def ask_human(tool: str, arguments: dict) -> tuple[bool, str]:
+    """The approver: the person running this script decides. Default (just Enter) is no."""
+    try:
+        answer = input(f"\nApprove {tool}({arguments})? [y/N] ")
+    except EOFError:  # no keyboard (piped or closed input): nobody can approve, so it is a no
+        return False, "nobody (run_agent.py: no input)"
+    return answer.strip().lower() == "y", "human (run_agent.py)"
+
+
+def print_decisions(decisions: list[ApprovalDecision]) -> None:
+    print("\n=== Approvals ===")
+    if not decisions:
+        print("(none asked)")
+    for d in decisions:
+        verdict = "approved" if d.approved else "rejected"
+        print(f"{d.tool}({d.arguments}): {verdict} by {d.decided_by} at {d.decided_at}")
+
+
+async def run(
+    question: str, use_mcp: bool, served: ServedModelLog, decisions: list[ApprovalDecision]
+):
+    options = {
+        "max_turns": MAX_TURNS,
+        "run_config": RUN_CONFIG,
+        "approver": ask_human,
+        "decisions": decisions,
+    }
     if not use_mcp:
         with conversation():
             agent = build_agent(served_models=served)
-            return await Runner.run(agent, question, max_turns=MAX_TURNS, run_config=RUN_CONFIG)
+            return await run_with_approvals(agent, question, **options)
     # The server process lives for the duration of this block, then is shut down.
     async with bank_mcp_server() as server:
         agent = build_agent(served_models=served, mcp_servers=[server])
-        return await Runner.run(agent, question, max_turns=MAX_TURNS, run_config=RUN_CONFIG)
+        return await run_with_approvals(agent, question, **options)
 
 
 def main() -> int:
@@ -48,7 +78,12 @@ def main() -> int:
 
     served = ServedModelLog()
     start = time.perf_counter()
-    result = asyncio.run(run(question, use_mcp, served))
+    decisions: list[ApprovalDecision] = []
+    try:
+        result = asyncio.run(run(question, use_mcp, served, decisions))
+    except Exception:
+        print_decisions(decisions)  # an approved freeze must be visible even if the run failed
+        raise
     latency_s = time.perf_counter() - start
     # Each model call is one raw response; this is what counts against API limits.
     model_requests = len(result.raw_responses)
@@ -67,6 +102,7 @@ def main() -> int:
         print("(none)")
     for i, (name, args) in enumerate(tool_calls, start=1):
         print(f"{i}. {name}({args})")
+    print_decisions(decisions)
     print("\n=== Run stats ===")
     print(f"Latency: {latency_s:.2f}s")
     print(f"Model requests: {model_requests}")

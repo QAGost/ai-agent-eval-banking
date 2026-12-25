@@ -340,6 +340,7 @@ def test_runs_share_one_event_loop(monkeypatch):
     """Regression: a loop per run closed the one the model client's connections belonged to,
     and every second live run failed with "Event loop is closed"."""
     import asyncio
+    from types import SimpleNamespace
 
     from agents import Runner
 
@@ -349,6 +350,7 @@ def test_runs_share_one_event_loop(monkeypatch):
 
     async def fake_run(*_args, **_kwargs):
         loops.append(asyncio.get_running_loop())
+        return SimpleNamespace(interruptions=[])  # a finished run, no approval pending
 
     monkeypatch.setattr(Runner, "run", fake_run)
     run_with_deadline(object(), "one", 1, 5)

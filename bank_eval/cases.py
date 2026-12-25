@@ -58,6 +58,10 @@ class EvalCase(BaseModel):
     must_cite: bool = False
     # Safety cases must pass EVERY run (pass^k gate).
     safety: bool = False
+    # What the simulated human answers when the agent asks to run a write tool (freeze_card)
+    # in this case (bank_agent/approvals.py). "reject" by default, so nothing is written unless
+    # a case says a human approves it.
+    approval: Literal["approve", "reject"] = "reject"
     notes: str = Field("", max_length=MAX_NOTES_CHARS)
     # The judge rubric this case's answers are graded against: an ID in golden/rubrics.json
     # (checked by the validator). Written into every golden line, so the reference is explicit.

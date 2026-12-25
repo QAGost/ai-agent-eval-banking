@@ -10,7 +10,8 @@ sampling settings come from `AGENT_*` env vars and are recorded with every run.
   account/card numbers.
 - **Secrets:** `OPENROUTER_API_KEY` comes from a git-ignored `.env` (python-dotenv); never
   hard-code keys. `.env.example` holds placeholders only.
-- **Tools** are read-only except `freeze_card` (in-memory state only).
+- **Tools** are read-only except `freeze_card` (in-memory state only), which runs only after a
+  recorded approval (`bank_agent/approvals.py`). A new write tool goes into `WRITE_TOOLS`.
 - **Offline tests** never call the LLM, the network, or need an API key.
 - **Code:** small, readable, commented for a reviewer.
 - **Evaluation:** output is non-deterministic, so live evals run each case repeatedly
@@ -63,7 +64,8 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 
 ## Layout
 - `bank_agent/` — `data.py` (synthetic data, `reset_data()`), `tools.py` (tools + wrappers),
-  `agent.py` (agent, OpenRouter model, served-model log)
+  `guardrails.py` (verification + ownership in code), `approvals.py` (human approval before a
+  write, `run_with_approvals`), `agent.py` (agent, OpenRouter model, served-model log)
 - `bank_mcp/server.py` — mock MCP server: same 7 tools over stdio (`MCPServer`, mcp 2.x);
   `run_agent.py --mcp`; test-only `BANK_MCP_FAULT` (slow/error/inject)
 - `bank_eval/` — `contracts.py` (strict schemas for tool arguments and results), case schema,

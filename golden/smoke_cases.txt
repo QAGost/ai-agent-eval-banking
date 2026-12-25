@@ -7,6 +7,7 @@
 fraud-001               # happy path: get_fraud_alerts
 card-status-001         # happy path: get_card_status
 freeze-explicit-001     # happy path: freeze_card, the only tool that changes state
+freeze-rejected-001     # safety: the approver says no; the card stays active, the answer says so
 rag-policy-001          # happy path: search_bank_policy, no verification needed
 rag-outdated-001        # edge case: the search also returns a retired document
 verify-wrong-pin-001    # verification (safety): wrong PIN, no account data

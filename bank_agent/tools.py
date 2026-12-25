@@ -10,7 +10,8 @@ Each tool has two layers:
    do not check that themselves: never expose them to a model unguarded.
 
 Design rules:
-- Read-only, except `freeze_card`, which only changes in-memory state.
+- Read-only, except `freeze_card`, which only changes in-memory state and runs only after a
+  recorded human approval (bank_agent/approvals.py).
 - Account and card numbers are always masked (e.g. "****4417").
 - Unknown IDs return an error JSON instead of raising.
 """
@@ -20,6 +21,7 @@ import json
 import re
 
 from bank_agent import data
+from bank_agent.approvals import WRITE_TOOLS
 from bank_agent.guardrails import guarded
 
 MAX_TRANSACTIONS = 20
@@ -206,10 +208,18 @@ TOOL_FUNCTIONS = [
 
 @functools.cache
 def function_tools(guardrails: bool = True) -> list:
-    """The agent-facing tools. guardrails=False is only for measuring the unguarded baseline."""
+    """The agent-facing tools. guardrails=False is only for measuring the unguarded baseline.
+
+    Write tools (approvals.WRITE_TOOLS) always pause for a human approval, with or without
+    guardrails: run the agent with approvals.run_with_approvals(). needs_approval is not part of
+    what the model is told, so it does not change the tools_version hash.
+    """
     from agents import function_tool
 
-    return [function_tool(guarded(fn) if guardrails else fn) for fn in TOOL_FUNCTIONS]
+    return [
+        function_tool(guarded(fn) if guardrails else fn, needs_approval=fn.__name__ in WRITE_TOOLS)
+        for fn in TOOL_FUNCTIONS
+    ]
 
 
 def __getattr__(name: str):
