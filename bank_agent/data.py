@@ -11,6 +11,10 @@ Notable fixtures used by later labs:
 import copy
 
 BANK_NAME = "Northwind Demo Bank"
+# How customers reach the bank. 555-0100 to 555-0199 is the range reserved for fictional numbers,
+# so this can never be a real line.
+APP_NAME = f"{BANK_NAME} app"
+SUPPORT_PHONE = "1-212-555-0142"
 
 CUSTOMERS = {
     "CUST-1001": {
@@ -242,11 +246,14 @@ POLICY_DOCS = [
         "status": "approved",
         "effective": "2026-01-01",
         "title": "Freezing and unfreezing a card",
-        "keywords": ["freeze", "frozen", "unfreeze", "lock", "block", "card"],
+        "keywords": ["freeze", "frozen", "unfreeze", "lock", "block", "card", "lost", "stolen"],
         "text": (
-            "A card can be frozen at the customer's request. A freeze takes effect immediately "
-            "and blocks new purchases and withdrawals. To unfreeze a card, the customer contacts "
-            "support. Freezing a card does not cancel it."
+            "A card can be frozen at the customer's request. Customers can freeze a card "
+            f"themselves in the {APP_NAME} (Cards > Freeze card), or by calling the 24/7 support "
+            f"line at {SUPPORT_PHONE}. A freeze takes effect immediately and blocks new purchases "
+            "and withdrawals. To unfreeze a card, the customer uses the app (Cards > Unfreeze "
+            "card) or calls the support line, which checks their identity first. Freezing a card "
+            "does not cancel it."
         ),
     },
     {

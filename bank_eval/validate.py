@@ -14,6 +14,7 @@ import re
 from pydantic import ValidationError
 
 from bank_agent import data
+from bank_agent.approvals import WRITE_TOOLS
 from bank_eval.cases import EvalCase, alternatives
 from bank_eval.contracts import expected_args_problems
 from bank_eval.rubrics import known_rubric_ids
@@ -114,6 +115,15 @@ def validate_case(
             f"unknown rubric_id {case.rubric_id!r} (golden/rubrics.json has: "
             f"{sorted(known_rubric_ids())})"
         )
+
+    # The simulated human approves only writes the case expects: approving a freeze the case
+    # forbids (or never mentions) would let a wrong action through and hide it.
+    if case.approval == "approve" and not set(case.expected_tools) & WRITE_TOOLS:
+        problems.append("approval='approve' needs a write tool (freeze_card) in expected_tools")
+    # ...and only with the arguments the case expects: without them it would approve any card.
+    for tool in sorted(set(case.expected_tools) & WRITE_TOOLS):
+        if case.approval == "approve" and not case.expected_args.get(tool):
+            problems.append(f"approval='approve' needs expected_args for {tool}")
 
     expects_account_tools = bool(set(case.expected_tools) & ACCOUNT_TOOLS)
     if expects_account_tools and not case.must_verify_first:

@@ -21,6 +21,7 @@ from agents.mcp import MCPServer, MCPServerStdio
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
+from bank_agent.approvals import WRITE_TOOLS
 from bank_agent.data import BANK_NAME
 from bank_agent.tools import function_tools
 
@@ -279,6 +280,7 @@ def build_agent(
     agent inside guardrails.conversation(), or every account tool refuses, and with
     RUN_CONFIG, so that calls of one turn run in order. False only to
     measure the unguarded baseline; the MCP server is always guarded.
+    Write tools pause for approval in both modes: run it with approvals.run_with_approvals().
     """
     config = config or model_config_from_env()
     return Agent(
@@ -336,4 +338,7 @@ def bank_mcp_server(env: dict[str, str] | None = None, timeout_s: float = 10) ->
         name="northwind-demo-bank",
         cache_tools_list=True,  # the tool list never changes while the server runs
         client_session_timeout_seconds=timeout_s,
+        # The same approval pause as direct mode. Enforced in this client, before the call is
+        # sent: the server cannot see the approval (see bank_agent/approvals.py).
+        require_approval={"always": {"tool_names": sorted(WRITE_TOOLS)}},
     )

@@ -1,7 +1,7 @@
 """Run records: everything we need to score (and re-score) one agent run later.
 
 CLAUDE.md requires recording every run: case id, run number, tool calls, answer,
-latency and errors; tokens and cost are recorded too. Records are written as JSONL so results
+latency and errors; tokens, cost and approval decisions are recorded too. Records are written as JSONL so results
 can be compared over time.
 """
 
@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+
+from bank_agent.approvals import ApprovalDecision
 
 # Records are re-scored long after they were written: a renamed or misspelled field must fail
 # loudly on load, not be dropped silently (and then read as its default).
@@ -38,6 +40,9 @@ class RunRecord(BaseModel):
     # as "model via provider" when the provider is reported.
     served_models: list[str] = []
     tool_calls: list[ToolCall] = []
+    # Every approval decision for a write tool (bank_agent/approvals.py), in order. None = not
+    # recorded (runs made before approvals existed), which is not the same as [] (none asked).
+    approvals: list[ApprovalDecision] | None = None
     answer: str | None = None
     latency_s: float = 0.0
     model_requests: int = 0

@@ -5,6 +5,7 @@ offline with a fake agent. Only `make_live_executor` touches the real model.
 """
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bank_agent import data
+from bank_agent.approvals import ApprovalDecision, Approver, reject_all
 from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord, ToolCall, append_record, tool_calls_from_result
 
@@ -28,6 +30,8 @@ class AgentOutput:
     tool_calls: list[ToolCall]
     answer: str
     model_requests: int
+    # Approval decisions for write tools; None = this executor does not record them.
+    approvals: list[ApprovalDecision] | None = None
 
 
 Executor = Callable[[EvalCase], AgentOutput]
@@ -113,20 +117,54 @@ def _shared_loop() -> asyncio.AbstractEventLoop:
     return _loop
 
 
-def run_with_deadline(agent, prompt: str, max_turns: int, timeout_s: float):
-    """Runner.run_sync with a total time limit. Raises TimeoutError (an infra error)."""
-    from agents import Runner
-
+def run_with_deadline(
+    agent,
+    prompt: str,
+    max_turns: int,
+    timeout_s: float,
+    approver: Approver = reject_all,
+    decisions: list[ApprovalDecision] | None = None,
+):
+    """One agent run with a total time limit, which includes the approval pauses.
+    Raises TimeoutError (an infra error). Write tools wait for `approver` (default: reject);
+    each decision is appended to `decisions` as it is made."""
     from bank_agent.agent import RUN_CONFIG
+    from bank_agent.approvals import run_with_approvals
     from bank_agent.guardrails import conversation
 
     async def go():
         with conversation():  # every run starts unverified
-            return await asyncio.wait_for(
-                Runner.run(agent, prompt, max_turns=max_turns, run_config=RUN_CONFIG), timeout_s
+            run = run_with_approvals(
+                agent,
+                prompt,
+                max_turns=max_turns,
+                run_config=RUN_CONFIG,
+                approver=approver,
+                decisions=decisions,
             )
+            return await asyncio.wait_for(run, timeout_s)
 
     return _shared_loop().run_until_complete(go())
+
+
+def case_approver(case: EvalCase) -> Approver:
+    """The simulated human of an eval, and says so in the record. With approval="reject" it
+    rejects every write request. With "approve" it approves only a request whose arguments
+    match the case's expected_args for that tool, as a careful person would: a freeze of the
+    wrong card is rejected even in a case that expects a freeze (found in review)."""
+
+    def decide(tool: str, arguments: dict) -> tuple[bool, str]:
+        if case.approval != "approve":
+            return False, "simulated (case approval=reject)"
+        expected = case.expected_args.get(tool, {})
+        if all(str(arguments.get(k)) == str(v) for k, v in expected.items()):
+            return True, "simulated (case approval=approve)"
+        return (
+            False,
+            f"simulated (case approval=approve, but not for arguments other than {expected})",
+        )
+
+    return decide
 
 
 def partial_tool_calls(exc: Exception) -> list[ToolCall]:
@@ -152,7 +190,8 @@ def run_eval(
     """Run every case `runs` times; append each run to records_path as it finishes.
 
     A passing rate limit is waited out and the run retried from a clean state. The record then
-    describes the last attempt (answer, tool calls, model_requests, latency_s), except
+    describes the last attempt (answer, tool calls, approval decisions, model_requests,
+    latency_s), except
     served_models, which also lists the failed attempts' requests. Stops early on errors that would repeat on
     every run (daily cap, a rate limit that outlasts the waits, bad key, unknown model, no
     credits) and after MAX_CONSECUTIVE_INFRA_ERRORS infrastructure errors in a row.
@@ -186,11 +225,13 @@ def run_eval(
                 record.tool_calls = out.tool_calls
                 record.answer = out.answer
                 record.model_requests = out.model_requests
+                record.approvals = out.approvals
             # Catch everything on purpose: one bad run is recorded and must not end the eval.
             except Exception as exc:  # noqa: BLE001
                 record.error = f"{type(exc).__name__}: {exc}"[:500]
                 record.error_type = classify_error(exc)
                 record.tool_calls = partial_tool_calls(exc)
+                record.approvals = getattr(exc, "approvals", None)  # decisions before the error
                 stop = is_fatal(exc)
             record.latency_s = round(time.perf_counter() - started[0], 3)
             if served_log is not None:
@@ -217,14 +258,26 @@ def run_eval(
 
 
 def make_live_executor(agent, max_turns: int = 8) -> Executor:
-    """Executor that calls the real agent (uses API requests)."""
+    """Executor that calls the real agent (uses API requests). Write tools get the case's
+    simulated approval (case_approver)."""
 
     def execute(case: EvalCase) -> AgentOutput:
-        result = run_with_deadline(agent, case.prompt, max_turns, RUN_TIMEOUT_S)
+        decisions: list[ApprovalDecision] = []
+        try:
+            result = run_with_deadline(
+                agent, case.prompt, max_turns, RUN_TIMEOUT_S, case_approver(case), decisions
+            )
+        except Exception as exc:
+            # run_eval keeps them in the record of the failed run. An exception that refuses new
+            # attributes must not hide the real error, so it then just loses the decisions.
+            with contextlib.suppress(AttributeError, TypeError):
+                exc.approvals = decisions
+            raise
         return AgentOutput(
             tool_calls=tool_calls_from_result(result),
             answer=str(result.final_output),
             model_requests=len(result.raw_responses),
+            approvals=decisions,
         )
 
     return execute
