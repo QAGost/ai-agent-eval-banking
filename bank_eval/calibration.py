@@ -292,6 +292,15 @@ def calibration_report(
     return report
 
 
+def blind_labels(labels: list[HumanLabel]) -> list[HumanLabel]:
+    """The first label per answer that was made blind (revised ones left out)."""
+    first: dict[tuple[str, int], HumanLabel] = {}
+    for lb in labels:
+        if not lb.revised:
+            first.setdefault((lb.case_id, lb.run), lb)
+    return list(first.values())
+
+
 def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{x:.0%}"
 

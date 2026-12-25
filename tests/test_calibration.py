@@ -12,6 +12,7 @@ from bank_eval.calibration import (
     CalibrationItem,
     _min_pair_gap,
     assign_runs,
+    blind_labels,
     build_folder,
     calibration_report,
     format_report,
@@ -21,7 +22,7 @@ from bank_eval.calibration import (
 )
 from bank_eval.cases import load_cases
 from bank_eval.judge import CRITERIA, RUBRIC_VERSION, CriterionVerdict, Judgment, same_family_models
-from bank_eval.quality import HumanLabel
+from bank_eval.quality import HumanLabel, load_labels
 from bank_eval.recorder import ToolCall, load_records
 
 GOLDEN = "golden/cases.jsonl"
@@ -277,3 +278,26 @@ def test_report_lists_unlabelled_items_and_handles_no_verdicts():
     assert sorted(report.unlabelled) == ["bad", "good", "right", "wrong"]
     assert report.overall.kappa is None and report.fail_recall is None
     assert "Not labelled yet: 4 item(s)" in format_report(report)
+
+
+def test_blind_labels_keep_the_first_label_and_skip_revisions():
+    first = label("fraud-001", 1, True)
+    revised = label("fraud-001", 1, False).model_copy(update={"revised": True})
+    other = label("fraud-001", 2, False)
+    assert blind_labels([first, other, revised]) == [first, other]
+    # Scoring with every label uses the newest one, i.e. the revision.
+    items = small_set()
+    k = keys(items)
+    blind = [label(*k["wrong"], True)]
+    both = blind + [label(*k["wrong"], False).model_copy(update={"revised": True})]
+    assert calibration_report(items, blind_labels(both), []).intent_mismatches == [
+        ("wrong", "fail", True)
+    ]
+    assert calibration_report(items, both, []).intent_mismatches == []
+
+
+def test_committed_labels_keep_every_blind_label():
+    # The owner's 40 blind labels stay on file; revisions are appended, never replace them.
+    labels = load_labels(SET_FOLDER / "labels.jsonl")
+    assert len(blind_labels(labels)) == 40
+    assert all(not lb.revised for lb in labels[:40])

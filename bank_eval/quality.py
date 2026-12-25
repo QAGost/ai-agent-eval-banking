@@ -38,6 +38,10 @@ class HumanLabel(BaseModel):
     labeled_by: str
     labeled_at: str
     note: str = ""
+    # True = appended after the labeller saw other feedback (e.g. the calibration key), so it is
+    # not blind. It replaces the earlier label in scoring; the original stays on file and the
+    # calibration report shows agreement both ways.
+    revised: bool = False
 
 
 def append_label(path: str | Path, label: HumanLabel) -> None:

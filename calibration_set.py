@@ -19,6 +19,7 @@ import sys
 from bank_eval.calibration import (
     ITEMS_PATH,
     SET_FOLDER,
+    blind_labels,
     build_folder,
     calibration_report,
     format_report,
@@ -61,8 +62,14 @@ def main() -> int:
             print(
                 f"Warning: the current rubric is {RUBRIC_VERSION}; these verdicts measure another."
             )
-    report = calibration_report(items, load_labels(SET_FOLDER / "labels.jsonl"), current)
-    print(format_report(report))
+    labels = load_labels(SET_FOLDER / "labels.jsonl")
+    revised = [lb for lb in labels if lb.revised]
+    print("== Blind labels (the first label of each answer) ==")
+    print(format_report(calibration_report(items, blind_labels(labels), current)))
+    if revised:
+        # A revised label was made after seeing the key, so it is not blind: shown separately.
+        print(f"\n== With {len(revised)} revised label(s), made after seeing the key ==")
+        print(format_report(calibration_report(items, labels, current)))
     return 0
 
 

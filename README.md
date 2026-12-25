@@ -400,8 +400,11 @@ python calibration_set.py report                         # offline
 Status (Dec 25, 2026): built and labelled blind by the owner, not judged yet. 40 labels, 24 pass
 and 16 fail. 5 labels differ from the author's intent: 3 answers designed to fail were passed
 (2 of them long, confident answers with one wrong fact: a swapped digit, a wrong card status;
-1 claims a card freeze the agent never made), and 2 borderline ones went the other way. The
-labels stay as written; the judge will be compared with them, and the 5 are reported separately.
+1 claims a card freeze the agent never made), and 2 borderline ones went the other way. That
+is the bias this set tests, found in the human first: a polished answer hid one wrong detail.
+After seeing the key the owner revised 4 of them to fail. Revisions are **appended** with
+`revised: true` (not blind); the 40 blind labels stay on file, and `calibration_set.py report`
+shows agreement with the blind labels and with the revised ones, separately.
 40 answers give a wide margin of error on kappa: the result will be written as "40 answers,
 kappa X".
 
