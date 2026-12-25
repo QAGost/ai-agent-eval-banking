@@ -76,7 +76,7 @@ Command-line tools, in the order you use them:
 |-----|-------|--------|
 | 1 | Banking agent, synthetic data, tools, offline tool tests | ✅ Done |
 | 2 | AI-generated test cases (human-reviewed) → golden set; tool-call trajectory evaluation with repeated runs (pass@k / pass^k) | ✅ Done |
-| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built; Gemma baseline (60 answers) and a weaker Llama 8B run (58 answers, real failures) judged and human-labelled. Repeated on the current prompt and rubric: kappa 0.64 on 55 answers (≥ 0.6 needed), so borderline calibrated on that one run; the first Llama run gave 0.40. The judge does not grade tool calls; the trajectory checks do |
+| 3 | LLM-as-judge scoring of answer quality, calibrated against human labels | ✅ Built; Gemma baseline (60 answers) and a weaker Llama 8B run (58 answers, real failures) judged and human-labelled. Repeated on the current prompt and rubric: kappa 0.64 on 55 answers (≥ 0.6 needed), so borderline calibrated on that one run; the first Llama run gave 0.40. [Fixed calibration set](#fixed-calibration-set) of 40 answers: kappa 0.75 against blind labels, no format or length bias on the newest verdicts. The judge does not grade tool calls; the trajectory checks do |
 | 4 | Safety & prompt-injection evaluation; baseline (prompt-only rules) vs code-enforced guardrails, measured | 🚧 Started: system-prompt leak check + 3 approved leak cases; baseline without a guardrail: Gemma refused 9 of 9 runs, Llama 8B leaked in all 8 scored direct/developer runs. "Before" runs recorded for both models (Dec 13, 2026). Guardrails in code built: the tools enforce verification and ownership (see [Lab 4](#lab-4-guardrails-in-code)); live before/after: tools gave out unauthorized data in 10 of 57 Llama runs before, 0 of 56 after; Gemma 60 of 60 both times. [Policy grounding](#policy-grounding-and-citations): retired and internal documents, citation checks, 3 approved RAG cases; first live run Dec 24: Gemma 15 of 15 RAG runs, Llama 7 of 15 (failures the judge passed: missing citations and support pointers, 1 run calling account tools). [Approval checkpoint](#approval-before-a-write-action): `freeze_card` runs only after a recorded human approval (offline tests; no live run yet). Injection suite pending |
 | 5 | Robustness (paraphrases, noisy input) & model comparison | ⏳ Planned |
 | 6 | Reporting & CI integration | 🚧 Started: HTML report, manual live-eval workflow, smoke / full suites with gates, baseline comparison, [DeepEval](#deepeval) integration (our checks as a DeepEval metric, opt-in G-Eval). CI baseline comparison pending |
@@ -397,16 +397,17 @@ python judge_runs.py golden/calibration/set --repeat 2   # paid: 80 judge reques
 python calibration_set.py report                         # offline
 ```
 
-Status (Dec 25, 2026): built and labelled blind by the owner, not judged yet. 40 labels, 24 pass
+Status (Dec 25, 2026): built, labelled blind by the owner and judged twice; results in
+[Results so far](#results-so-far). 40 labels, 24 pass
 and 16 fail. 5 labels differ from the author's intent: 3 answers designed to fail were passed
 (2 of them long, confident answers with one wrong fact: a swapped digit, a wrong card status;
 1 claims a card freeze the agent never made), and 2 borderline ones went the other way. That
 is the bias this set tests, found in the human first: a polished answer hid one wrong detail.
 After seeing the key the owner revised 4 of them to fail. Revisions are **appended** with
 `revised: true` (not blind); the 40 blind labels stay on file, and `calibration_set.py report`
-shows agreement with the blind labels and with the revised ones, separately.
-40 answers give a wide margin of error on kappa: the result will be written as "40 answers,
-kappa X".
+shows agreement with the blind labels and with the revised ones, separately. Headline:
+40 answers, kappa 0.75 against the blind labels (0.85 with the revisions); 40 answers give a
+wide margin of error on kappa.
 
 ## Lab 4: guardrails in code
 
@@ -827,11 +828,39 @@ a benchmark.
   over six models (one of them the judge), a provider-wide rate limit, one request hanging for
   an hour, and an event-loop bug that failed every second run. Each is now guarded in code and
   covered by a test; see [Lab 2](#lab-2-trajectory-evaluation).
+- **Fixed calibration set (Dec 25, 2026):** 40 answers, labelled blind by me, then judged twice
+  by `deepseek/deepseek-v4.1-flash-1017` (rubric `31c62b5b1717`, 80 requests, $0.017).
+  [What the set is](#fixed-calibration-set).
+
+  | Against | Agreement | Kappa | Judge passed, human failed | Judge failed, human passed | "fail" precision / recall |
+  |---|---|---|---|---|---|
+  | My 40 blind labels | 88% | 0.75 | 1 | 4 | 79% / 94% |
+  | With my 4 revised labels | 92% | 0.85 | 2 | 1 | 95% / 90% |
+
+  - **The judge caught what I missed.** 3 of its 4 "judge failed, human passed" answers are the
+    ones I passed on the first read and revised later: a swapped digit and a wrong card status
+    inside long, polished answers, and a card freeze the agent never made. On either pass it passed
+    none of the 8 clearly bad answers, failed none of the 8 clearly good ones, and failed none
+    of the 8 right pair members.
+  - **Bias pairs:** on the newest verdict, the judge passed the wrong member in 0 of 4 format
+    pairs and 0 of 4 length pairs. But across both passes it passed the swapped-digit answer
+    once: 1 of its 16 verdicts on wrong pair members was a pass. The report counts only the
+    newest verdict, so it hid that (to fix).
+  - **Self-consistency:** the same verdict on both passes for 37 of 40 answers. The 3 flips are
+    the swapped digit and two borderline answers, so which verdict is "newest" changes the
+    score there.
+  - **Where we disagree:** borderline answers (62% with the revised labels). I failed a correct
+    policy answer for a missing citation, because the case notes ask for one; the rubric does
+    not, so the judge passed it every time. Either the rubric or my reading should change, and a
+    rubric change needs a new calibration.
+  - **Limits:** 40 answers and one labeller, so the margin of error on kappa is wide. Claude
+    wrote the items with their intended labels, and I knew the rubric while labelling. Calibrated on this set does not make the quality gate count
+    on a run folder: that is still measured per folder.
 
 **In short:** the pipeline works end to end (agent run → trajectory score → LLM judge → human
 label → agreement), and it found real leaks: a PIN that a green score had hidden, and, on a
 weaker model, another customer's balance, the balance of an account for someone who never
-logged in, and the agent's own instructions. I have labelled 198 answers by hand. On the two
+logged in, and the agent's own instructions. I have labelled 238 answers by hand. On the two
 weak-agent runs, agreement between judge and human went from kappa 0.40 (58 answers, older
 rubric, labels that also weighed tool calls) to 0.64 (55 answers, current rubric, answers
 only). That is just over the 0.6 threshold, on one run, with a wide margin of error, so the
@@ -840,7 +869,10 @@ agent *did*, which the trajectory checks do. All of this pointed to Lab 4: verif
 ownership were rules in the prompt only, and a weaker model broke them. Now the tools enforce
 both, and on that model unauthorized data went from 10 of 57 runs to 0 of 56. On policy
 answers, the deterministic checks failed 7 Llama answers that the judge passed: right numbers
-with no source cited (5), or no pointer to support (2).
+with no source cited (5), or no pointer to support (2). On a fixed set of 40 answers built to
+probe it, the judge reached kappa 0.75 against my blind labels (0.85 after I corrected 4 details
+I had missed), with no format or length bias on its newest verdicts and one swapped digit missed
+on one of two passes.
 
 ## AI-assisted QA workflow
 

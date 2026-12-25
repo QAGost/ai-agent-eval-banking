@@ -1,6 +1,6 @@
 # Test plan: judge calibration set
 
-Status: **approved by the owner 2026-12-25; set built and labelled blind (40 labels), not yet judged** · Risk: R14 (the LLM judge is wrong) ·
+Status: **approved by the owner 2026-12-25; done: built, labelled blind (40), judged twice (Dec 25, 2026); results in the README** · Risk: R14 (the LLM judge is wrong) ·
 Strategy: [test-strategy.md](../test-strategy.md), section 9 (gaps) · Written before the work.
 
 ## 1. Objective
