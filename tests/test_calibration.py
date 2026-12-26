@@ -340,7 +340,7 @@ def test_pair_bias_counts_every_verdict_not_only_the_newest():
     ],
 )
 def test_committed_results_match_the_readme(rubric, length_wrong_passes):
-    # README "Results so far": with the revised labels, length pairs fooled in 1 of 4, format
+    # docs/results.md (linked from the README): with the revised labels, length pairs fooled in 1 of 4, format
     # pairs in 0 of 4 (0 of 8 verdicts); right members never failed. Each rubric is pinned, so
     # a re-judge on a newer one leaves these numbers reproducible.
     judgments = [
@@ -365,7 +365,7 @@ def test_committed_results_match_the_readme(rubric, length_wrong_passes):
 
 def test_the_uncited_policy_answer_fails_on_the_citation_rubric(items):
     # Plan docs/test-plans/rubric-citations.md: the one verdict the new rubric should change.
-    # In-sample (the rubric was changed after this disagreement), so the README says so.
+    # In-sample (the rubric was changed after this disagreement), so docs/results.md says so.
     key = {item.id: k for k, item in assign_runs(items).items()}["cal-border-02"]
     verdicts = {
         rubric: [

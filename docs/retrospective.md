@@ -6,8 +6,8 @@ otherwise. It records, for each lesson, what a plan written beforehand should ha
 actually happened, and the rule it became. Lessons learned like these are part of a test
 completion report in ISO/IEC/IEEE 29119-3 terms.
 
-The facts are dated and do not change, so they are kept here. Details and numbers are in the
-README, [Results so far](../README.md#results-so-far). From the next piece of work on, a short
+The facts are dated and do not change, so they are kept here. Details and numbers are in
+[Results so far](results.md). From the next piece of work on, a short
 test plan comes first, in `docs/test-plans/`.
 
 ## Oracle and labelling
@@ -58,7 +58,7 @@ test plan comes first, in `docs/test-plans/`.
   in code, and the prompt-only version is measured as the baseline.
 - *What happened:* the release model followed the prompt rules; the weaker model broke them and
   got account data it should not have. The guardrails came in Lab 4.
-- *Became:* the rule in the README's Lab 4 section: code where code can decide with certainty
+- *Became:* the rule in the [Lab 4 page](labs/lab4-guardrails.md): code where code can decide with certainty
   and a breach would do harm; prompt plus measurement for rules that depend on meaning.
 
 **7. Look for copied prompt examples after every prompt change.**

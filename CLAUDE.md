@@ -92,7 +92,13 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
   `deepeval_runs.py` (saved runs through DeepEval; `--geval` is paid)
 - `docs/test-strategy.md` — risk register, techniques, gates, gaps (ISTQB CT-AI / OWASP);
   update it when a risk, case, check or gate changes; `docs/test-plans/` — a one-page plan
-  written (and owner-approved) before each piece of work
+  written (and owner-approved) before each piece of test or eval work (code, cases, checks,
+  rubrics, gates); docs-only changes skip it
+- `README.md` — landing page: the question, cost, headline results, map, roadmap. Detail lives in
+  `docs/labs/lab1-agent.md` … `lab4-guardrails.md` (design per lab), `docs/results.md` (every
+  result, failures included), `docs/usage.md` (setup, commands, MCP, HTML report, DeepEval, live
+  CI), `docs/ai-assisted-qa.md`. A PR updates the matching page; the README only when a status,
+  headline result or cost changes
 - `tests/` (offline pytest), `devtools/check_secrets.py` + `.githooks/pre-commit`,
   `.github/` (offline CI, Dependabot; `live-eval.yml` is manual, owner-only and the only
   workflow with the API key), `.claude/agents/` (`reviewer`, `test-writer`)

@@ -38,7 +38,7 @@ or run anything that calls an LLM or the network. The only commands you may run 
   pass@k and pass^k, safety cases must pass every run, every run recorded;
   no "reliable" claims in reports.
 - **API cost:** no new code path that makes live calls without being explicitly run.
-- **Docs:** README/CLAUDE.md commands still correct (copy-paste them mentally on
+- **Docs:** README, docs/ and CLAUDE.md commands still correct (copy-paste them mentally on
   Windows PowerShell and macOS bash — watch quoting, e.g. `$` in double quotes).
 - **Readability:** small, commented where the why is not obvious, no dead code.
 
