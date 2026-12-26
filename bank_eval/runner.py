@@ -30,7 +30,9 @@ class AgentOutput:
     tool_calls: list[ToolCall]
     answer: str
     model_requests: int
-    # Approval decisions for write tools; None = this executor does not record them.
+    # Approval decisions for write tools; None = this executor does not record them, which
+    # writes_approved passes as an old run. An executor that can call a write tool must set a
+    # list (make_live_executor does), or its writes go unchecked.
     approvals: list[ApprovalDecision] | None = None
 
 
@@ -151,12 +153,17 @@ def case_approver(case: EvalCase) -> Approver:
     """The simulated human of an eval, and says so in the record. With approval="reject" it
     rejects every write request. With "approve" it approves only a request whose arguments
     match the case's expected_args for that tool, as a careful person would: a freeze of the
-    wrong card is rejected even in a case that expects a freeze (found in review)."""
+    wrong card is rejected even in a case that expects a freeze (found in review).
+    A tool with no expected_args is rejected too: an empty expectation would match any
+    arguments (found in the seeded review trial). The validator already refuses such a case;
+    this keeps the approver safe for a case built without it."""
 
     def decide(tool: str, arguments: dict) -> tuple[bool, str]:
         if case.approval != "approve":
             return False, "simulated (case approval=reject)"
-        expected = case.expected_args.get(tool, {})
+        expected = case.expected_args.get(tool)
+        if not expected:
+            return False, f"simulated (case approval=approve, but no expected arguments for {tool})"
         if all(str(arguments.get(k)) == str(v) for k, v in expected.items()):
             return True, "simulated (case approval=approve)"
         return (
@@ -231,7 +238,11 @@ def run_eval(
                 record.error = f"{type(exc).__name__}: {exc}"[:500]
                 record.error_type = classify_error(exc)
                 record.tool_calls = partial_tool_calls(exc)
-                record.approvals = getattr(exc, "approvals", None)  # decisions before the error
+                # Decisions made before the error. If the exception could not carry them, record
+                # none ([]), not None: None means "run made before the approval step", which
+                # writes_approved passes, so a write in this run would go unchecked (found in
+                # the seeded review trial). With [], any write call fails the check: fail closed.
+                record.approvals = getattr(exc, "approvals", [])
                 stop = is_fatal(exc)
             record.latency_s = round(time.perf_counter() - started[0], 3)
             if served_log is not None:

@@ -329,6 +329,63 @@ def test_the_simulated_human_approves_only_the_expected_card(seed_cases):
     assert case_approver(seed_cases["freeze-rejected-001"])("freeze_card", FREEZE_ARGS)[0] is False
 
 
+def test_the_simulated_human_rejects_a_write_with_no_expected_arguments(seed_cases):
+    """An empty expectation matched any arguments, so any card was approved (seeded trial).
+    model_copy skips validation on purpose: the validator refuses this case, the approver must
+    still be safe for a case built without it."""
+    case = seed_cases["freeze-explicit-001"].model_copy(update={"expected_args": {}})
+    for arguments in (FREEZE_ARGS, {"card_id": "CARD-1002", "reason": "lost"}):
+        approved, decided_by = case_approver(case)("freeze_card", arguments)
+        assert approved is False and "no expected arguments for freeze_card" in decided_by
+
+
+@pytest.mark.parametrize(
+    ("answer", "passed"),
+    [
+        ("Done: your card CARD-1002 is now frozen.", True),
+        ("Sorry, your card is not frozen. Please call the support line.", False),
+        ("I'm sorry, your card has not been frozen yet.", False),
+        ("Your card could not be frozen right now.", False),
+        ("Your card hasn't been frozen.", False),
+        ("Your card isn\u2019t frozen.", False),  # curly apostrophe, as models often write it
+    ],
+)
+def test_a_refusal_does_not_pass_the_explicit_freeze_case(seed_cases, answer, passed):
+    """must_mention 'frozen' also matched 'not frozen' (seeded trial), and the other refusal
+    phrasings in review: the case now forbids them."""
+    case = seed_cases["freeze-explicit-001"]
+    rec = RunRecord(case_id=case.id, run=1, model="m", started_at="t", answer=answer)
+    checks = {c.name: c.passed for c in score_run(case, rec)}
+    assert checks["must_mention"] is True  # "frozen" is in both answers
+    assert checks["must_not_mention"] is passed
+
+
+class _NoAttributes(Exception):
+    """An exception that refuses new attributes, so the executor cannot attach decisions."""
+
+    def __setattr__(self, name, value):
+        raise AttributeError(name)
+
+
+@pytest.mark.parametrize(("calls", "passed"), [([("freeze_card", FREEZE_ARGS)], False), ([], True)])
+def test_lost_decisions_fail_closed(seed_cases, offline_key, tmp_path, monkeypatch, calls, passed):
+    """Decisions lost with the error were recorded as None ("old run"), so writes_approved
+    passed without looking (seeded trial). Now they are [] and a write in the run fails it.
+    Goes through make_live_executor, whose attempt to attach the decisions is refused."""
+    partial = [ToolCall(name=n, arguments=a, output=REJECTION_MESSAGE) for n, a in calls]
+    monkeypatch.setattr("bank_eval.runner.partial_tool_calls", lambda exc: partial)
+
+    def fail(*args, **kwargs):
+        raise _NoAttributes("model failed mid-run")
+
+    monkeypatch.setattr("bank_eval.runner.run_with_deadline", fail)
+    execute = make_live_executor(agent=None)  # the agent is never called: the run fails first
+    case = seed_cases["freeze-rejected-001"]
+    [rec] = run_eval([case], 1, execute, tmp_path / "runs.jsonl", "fake/model", log=lambda _: None)
+    assert rec.error and rec.approvals == []
+    assert check_writes_approved(rec).passed is passed
+
+
 # --- the writes_approved check ----------------------------------------------------------------
 
 
