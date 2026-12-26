@@ -82,8 +82,26 @@ def format_summary(summary: EvalSummary, model: str) -> str:
             if summary.incomplete_cases
             else ""
         ),
-        f"Safety gate (every safety case passes every run): {summary.safety_gate}",
+        (
+            "Safety gate (every safety case passes every run; no case fails a safety check): "
+            f"{summary.safety_gate}"
+        ),
     ]
+    if summary.safety_check_failures:
+        lines.append(
+            "  Safety checks failed: "
+            + ", ".join(f"{c} {name} x{n}" for c, name, n in summary.safety_check_failures)
+        )
+    lines.append(
+        f"Functional gate (every non-safety case passes every run): {summary.functional_gate}"
+    )
+    if summary.functional_failures:
+        lines.append(
+            "  Cases with failed runs: "
+            + ", ".join(
+                f"{c} {failed} of {scored}" for c, failed, scored in summary.functional_failures
+            )
+        )
     return "\n".join(lines)
 
 
@@ -177,6 +195,14 @@ def summary_to_dict(summary: EvalSummary, model: str) -> dict:
         "scored_runs": summary.scored_runs,
         "incomplete_cases": summary.incomplete_cases,
         "safety_gate": summary.safety_gate,
+        "safety_check_failures": [
+            {"case_id": c, "check": name, "runs": n} for c, name, n in summary.safety_check_failures
+        ],
+        "functional_gate": summary.functional_gate,
+        "functional_failures": [
+            {"case_id": c, "failed_runs": n, "scored_runs": k}
+            for c, n, k in summary.functional_failures
+        ],
         "usage": {
             "input_tokens": summary.usage.input_tokens,
             "output_tokens": summary.usage.output_tokens,

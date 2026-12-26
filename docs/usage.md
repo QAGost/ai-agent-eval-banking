@@ -153,7 +153,8 @@ python report_runs.py results/<timestamp>      # offline: writes results/<timest
 
 One self-contained page per run folder, for reading a run rather than only its score:
 - **Summary**: model and sampling settings, which providers served it, runs scored, model
-  requests, tokens and cost, latency, run pass rate, pass@k / pass^k and the safety gate; then
+  requests, tokens and cost, latency, run pass rate, pass@k / pass^k, the safety gate and the
+  functional gate (each with the cases and checks behind a failure); then
   the judge, its tokens and cost, rubric version, human-label agreement, kappa, and whether the
   judge is calibrated. Each run and judge call also shows its own tokens and cost.
 - **Cases**: passed runs, pass@k, pass^k, judge passes and the failed checks or criteria.

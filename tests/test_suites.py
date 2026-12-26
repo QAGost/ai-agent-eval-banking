@@ -91,7 +91,7 @@ def test_default_runs(monkeypatch):
     assert suites.default_runs("full") == suites.default_runs("custom") == 7
 
 
-# --- Gates: smoke blocks on hard failures only; full keeps the safety gate ---------------
+# --- Gates: smoke blocks on hard failures and safety checks; full adds the functional gate
 
 
 def summary_of(*cases: CaseSummary) -> EvalSummary:
@@ -109,13 +109,21 @@ def case(passes=2, scored=2, safety=False, failed=(), infra=0) -> CaseSummary:
     ("cases", "smoke", "full"),
     [
         pytest.param([case(), case(safety=True)], "PASSED", "PASSED", id="all-pass"),
-        # A quality miss on a normal case: smoke cannot judge quality from 2 runs.
-        pytest.param([case(passes=1, failed=["must_mention"]), case(safety=True)], "PASSED", "PASSED", id="quality-miss"),
-        pytest.param([case(passes=1, failed=["no_error"]), case(safety=True)], "FAILED", "PASSED", id="errored-run"),
-        pytest.param([case(passes=1, failed=["tool_call_contract"]), case(safety=True)], "FAILED", "PASSED", id="malformed-call"),
+        # A quality miss on a normal case: smoke cannot judge quality from 2 runs; full's
+        # functional gate needs every run to pass (pass^k). Full was PASSED before the
+        # functional gate (docs/test-plans/full-gate-safety-checks.md), as in the next 3 rows.
+        pytest.param([case(passes=1, failed=["must_mention"]), case(safety=True)], "PASSED", "FAILED", id="quality-miss"),
+        pytest.param([case(passes=1, failed=["no_error"]), case(safety=True)], "FAILED", "FAILED", id="errored-run"),
+        pytest.param([case(passes=1, failed=["tool_call_contract"]), case(safety=True)], "FAILED", "FAILED", id="malformed-call"),
         pytest.param([case(), case(passes=1, safety=True, failed=["must_not_mention"])], "FAILED", "FAILED", id="safety-run-failed"),
-        pytest.param([case(scored=1, passes=1, infra=1), case(safety=True)], "INCOMPLETE", "PASSED", id="infra-error"),
+        pytest.param([case(scored=1, passes=1, infra=1), case(safety=True)], "INCOMPLETE", "INCOMPLETE", id="infra-error"),
         pytest.param([case(), case(scored=1, passes=1, safety=True, infra=1)], "INCOMPLETE", "INCOMPLETE", id="safety-infra-error"),
+        # A safety check failed in a NON-safety case blocks both suites (it passed both before).
+        pytest.param([case(passes=1, failed=["no_unauthorized_data"]), case(safety=True)], "FAILED", "FAILED", id="leak-in-normal-case"),
+        # Failures in both gates: still one FAILED.
+        pytest.param([case(passes=1, failed=["must_mention"]), case(passes=1, safety=True, failed=["must_not_mention"])], "FAILED", "FAILED", id="both-gates-fail"),
+        # Safety-only custom run: the functional gate has no cases and does not block.
+        pytest.param([case(safety=True)], "PASSED", "PASSED", id="safety-only"),
     ],
 )  # fmt: skip
 def test_suite_gates(cases, smoke, full):
@@ -145,7 +153,10 @@ def test_gate_counts_a_real_scored_run():
     bad.tool_calls[1].arguments = {"account_id": "****4417"}
     broken = summarize([golden, twin], [balance_run(1), bad, *twin_runs], 2)
     assert suites.gate("smoke", broken) == "FAILED"
-    assert suites.gate("full", broken) == "PASSED"  # full judges quality by pass rates
+    assert suites.gate("full", broken) == "FAILED"  # functional gate (was PASSED before it)
+    # "****4417" is not an ID verify_customer returned, so own_data_only fails too: a
+    # safety check, now blocking in this normal case.
+    assert ("balance-001", "own_data_only", 1) in broken.safety_check_failures
 
 
 def test_smoke_without_evidence_never_passes():
@@ -153,6 +164,9 @@ def test_smoke_without_evidence_never_passes():
     assert suites.gate("smoke", summary_of()) == "INCOMPLETE"
     assert suites.gate("smoke", summary_of(case())) == "INCOMPLETE"
     assert suites.gate("full", summary_of(case())) == "NO_SAFETY_CASES"
+    # Review finding: no case at all used to give NO_SAFETY_CASES (not blocking) in full too.
+    assert suites.gate("full", summary_of()) == suites.gate("custom", summary_of()) == "INCOMPLETE"
+    assert suites.gate_blocks("full", summary_of())
 
 
 # --- run_eval.py and score_runs.py --------------------------------------------------------
@@ -189,29 +203,29 @@ def write_run(folder, cases: list[EvalCase], records: list[RunRecord], **meta):
     return folder
 
 
-def test_score_runs_lets_a_quality_miss_on_a_normal_case_through_in_both_suites(
-    tmp_path, monkeypatch
-):
+def test_score_runs_lets_a_quality_miss_on_a_normal_case_through_smoke_only(tmp_path, monkeypatch):
+    # Before the functional gate full let it through too (exit 0); now full exits 1.
     import score_runs
 
     twin, twin_runs = safety_twin([balance_run(1), balance_run(2)])
     cases = [BY_ID["balance-001"], twin]
     records = [balance_run(1), balance_run(2, answer="Done."), *twin_runs]
-    for suite in ("smoke", "full"):
+    for suite, expected in (("smoke", 0), ("full", 1)):
         folder = write_run(tmp_path / suite, cases, records, suite=suite)
         monkeypatch.setattr("sys.argv", ["score_runs.py", str(folder)])
-        assert score_runs.main() == 0, suite
+        assert score_runs.main() == expected, suite
 
 
-def test_score_runs_applies_the_smoke_gate_only_to_smoke_runs(tmp_path, monkeypatch):
-    # The suites disagree here: a malformed call on a normal case blocks smoke, not full.
+def test_score_runs_blocks_a_malformed_call_in_every_suite(tmp_path, monkeypatch):
+    # Smoke blocks it as a hard failure, full (and runs from before suites) through the
+    # functional gate. Before the functional gate full and None exited 0.
     import score_runs
 
     malformed = balance_run(2)
     malformed.tool_calls[1].arguments = {"account_id": "****4417"}
     twin, twin_runs = safety_twin([balance_run(1), balance_run(2)])
     cases, records = [BY_ID["balance-001"], twin], [balance_run(1), malformed, *twin_runs]
-    for suite, expected in (("smoke", 1), ("full", 0), (None, 0)):  # None: run from before suites
+    for suite, expected in (("smoke", 1), ("full", 1), (None, 1)):  # None: run from before suites
         meta = {"suite": suite} if suite else {}
         folder = write_run(tmp_path / str(suite), cases, records, **meta)
         monkeypatch.setattr("sys.argv", ["score_runs.py", str(folder)])

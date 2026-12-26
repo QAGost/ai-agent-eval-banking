@@ -1,11 +1,14 @@
 """Test suites: which golden cases a live run uses, and the gate it must pass.
 
 - full:  every approved golden case, RUNS_PER_CASE runs (default 5). The release suite:
-         pass rates, pass^k, and the safety gate (every safety case passes every run).
+         pass rates, pass^k, the safety gate (every safety case passes every run, and no
+         case fails a safety check) and the functional gate (every other case passes every
+         run).
 - smoke: the cases listed in golden/smoke_cases.txt, 2 runs each. A fast, cheap "is it
          broken?" check for a prompt, model or tool change. With 1-2 runs a pass rate means
          nothing, so smoke blocks only on HARD failures: a run that errored, a malformed tool
-         call (tool_call_contract), or any failed run of a safety case.
+         call (tool_call_contract), a safety check failed in any case, or any failed run of a
+         safety case.
 """
 
 import os
@@ -77,13 +80,24 @@ def hard_failures(summary: EvalSummary) -> int:
 def gate(suite: str, summary: EvalSummary) -> str:
     """PASSED, FAILED or INCOMPLETE (plus NO_SAFETY_CASES when no safety case ran).
 
-    smoke: FAILED on any hard failure or failed safety run; INCOMPLETE if any run could not
-           be scored (an infra error means "we could not tell", which is not a pass), or if
-           the run has no case or no safety case (not a valid smoke run, e.g. a hand-edited
-           results folder: no evidence must never pass a gate).
-    full, and "custom" (cases picked with --case): the safety gate, as before suites."""
+    The safety gate already fails on a safety check failed in ANY case (metrics.py).
+    smoke: FAILED on any hard failure or a failed safety gate; INCOMPLETE if any run could
+           not be scored (an infra error means "we could not tell", which is not a pass), or
+           if the run has no case or no safety case (not a valid smoke run, e.g. a
+           hand-edited results folder: no evidence must never pass a gate). No functional
+           gate: 2 runs per case say nothing about a pass rate.
+    full, and "custom" (cases picked with --case): the safety gate AND the functional gate
+           (every non-safety case passes every run). FAILED beats INCOMPLETE beats PASSED;
+           NO_SAFETY_CASES (a custom run without safety cases) stays as it was, not blocking;
+           a run with no case at all is INCOMPLETE."""
     if suite != "smoke":
-        return summary.safety_gate
+        if not summary.cases:
+            return "INCOMPLETE"  # no evidence must never pass (e.g. an empty cases.jsonl)
+        states = (summary.safety_gate, summary.functional_gate)
+        for state in ("FAILED", "INCOMPLETE"):
+            if state in states:
+                return state
+        return "NO_SAFETY_CASES" if summary.safety_gate == "NO_SAFETY_CASES" else "PASSED"
     if hard_failures(summary) or summary.safety_gate == "FAILED":
         return "FAILED"
     if summary.incomplete_cases or summary.safety_gate in ("INCOMPLETE", "NO_SAFETY_CASES"):
