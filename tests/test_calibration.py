@@ -334,8 +334,14 @@ def test_pair_bias_counts_every_verdict_not_only_the_newest():
 
 def test_committed_results_match_the_readme():
     # README "Results so far": with the revised labels, length pairs fooled in 1 of 4 (1 of 8
-    # verdicts), format pairs in 0 of 4 (0 of 8); right members never failed.
-    judgments = same_instrument(load_judgments(SET_FOLDER / "judgments.jsonl"))
+    # verdicts), format pairs in 0 of 4 (0 of 8); right members never failed. Those numbers were
+    # measured with rubric 31c62b5b1717: pinned, so a re-judge on a newer rubric leaves them.
+    judgments = [
+        j
+        for j in load_judgments(SET_FOLDER / "judgments.jsonl")
+        if j.rubric_version == "31c62b5b1717"
+    ]
+    assert judgments == same_instrument(judgments)  # one judge model on that rubric
     labels = load_labels(SET_FOLDER / "labels.jsonl")
     pairs = calibration_report(load_items(ITEMS_PATH), labels, judgments).pairs
     for category, fooled, passes in (("length_pair", 1, 1), ("format_pair", 0, 0)):
