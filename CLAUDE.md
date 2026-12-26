@@ -43,9 +43,15 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 4. **Review, by risk:**
    - Code, tests, CI, dependencies, security → `reviewer` subagent, once per PR. Give it a
      precise scope (files, purpose, risks) and the fresh check results. Re-review only if a
-     must-fix changed code substantially.
+     must-fix changed code substantially. Default model (not Sonnet: weaker in the seeded trial).
+   - High risk (approvals, guardrails, write tools, safety checks, eval gates) → also Gemini
+     (another vendor's model) via Antigravity, same brief + "follow `.claude/agents/reviewer.md`;
+     do not run commands": `agy -p "<brief>" --model gemini-4-hydrogen-high --mode plan --sandbox`
+     (model pinned and named in the PR; never `--dangerously-skip-permissions`); confirm the tree
+     is unchanged after.
    - Docs/comments/typos only → careful self-check; no subagent.
-   Fix every must-fix finding.
+   Verify every finding against the code (reviewers are model output), then fix every must-fix.
+   Author and reviewer being the same model is an accepted risk: `docs/test-strategy.md` §11.
 5. **Commit and push only when asked;** never commit `.env` or local settings. The hook (`git config core.hooksPath .githooks`)
    re-runs the secret scan, ruff and pytest. Commits are SSH-signed; if signing fails, the
    "OpenSSH Authentication Agent" service is stopped or the key isn't loaded (owner runs
