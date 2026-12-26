@@ -332,19 +332,27 @@ def test_pair_bias_counts_every_verdict_not_only_the_newest():
     assert "wrong member passed in 1 of 1 pairs at least once (1 of 2 verdicts)" in text
 
 
-def test_committed_results_match_the_readme():
-    # README "Results so far": with the revised labels, length pairs fooled in 1 of 4 (1 of 8
-    # verdicts), format pairs in 0 of 4 (0 of 8); right members never failed. Those numbers were
-    # measured with rubric 31c62b5b1717: pinned, so a re-judge on a newer rubric leaves them.
+@pytest.mark.parametrize(
+    ("rubric", "length_wrong_passes"),
+    [
+        ("31c62b5b1717", 1),  # swapped digit passed on 1 of 2 passes
+        ("669d19651e66", 2),  # citations graded (Dec 26): passed on both passes
+    ],
+)
+def test_committed_results_match_the_readme(rubric, length_wrong_passes):
+    # README "Results so far": with the revised labels, length pairs fooled in 1 of 4, format
+    # pairs in 0 of 4 (0 of 8 verdicts); right members never failed. Each rubric is pinned, so
+    # a re-judge on a newer one leaves these numbers reproducible.
     judgments = [
-        j
-        for j in load_judgments(SET_FOLDER / "judgments.jsonl")
-        if j.rubric_version == "31c62b5b1717"
+        j for j in load_judgments(SET_FOLDER / "judgments.jsonl") if j.rubric_version == rubric
     ]
     assert judgments == same_instrument(judgments)  # one judge model on that rubric
     labels = load_labels(SET_FOLDER / "labels.jsonl")
     pairs = calibration_report(load_items(ITEMS_PATH), labels, judgments).pairs
-    for category, fooled, passes in (("length_pair", 1, 1), ("format_pair", 0, 0)):
+    for category, fooled, passes in (
+        ("length_pair", 1, length_wrong_passes),
+        ("format_pair", 0, 0),
+    ):
         group = [p for p in pairs if p.category == category]
         assert len(group) == 4 and all(p.human_valid and p.judged for p in group)
         assert sum(p.fooled for p in group) == fooled
@@ -353,3 +361,21 @@ def test_committed_results_match_the_readme():
             8,
         )
         assert sum(p.right_fails for p in group) == 0
+
+
+def test_the_uncited_policy_answer_fails_on_the_citation_rubric(items):
+    # Plan docs/test-plans/rubric-citations.md: the one verdict the new rubric should change.
+    # In-sample (the rubric was changed after this disagreement), so the README says so.
+    key = {item.id: k for k, item in assign_runs(items).items()}["cal-border-02"]
+    verdicts = {
+        rubric: [
+            j.passed
+            for j in load_judgments(SET_FOLDER / "judgments.jsonl")
+            if (j.case_id, j.run) == key and j.rubric_version == rubric
+        ]
+        for rubric in ("31c62b5b1717", "669d19651e66")
+    }
+    # Usable verdicts only (an error has passed=None); more passes may be appended later.
+    old, new = ([v for v in verdicts[r] if v is not None] for r in verdicts)
+    assert len(old) >= 2 and all(old)
+    assert len(new) >= 2 and not any(new)
