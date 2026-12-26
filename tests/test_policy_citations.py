@@ -254,7 +254,7 @@ def test_prompt_has_the_citation_rule_and_no_real_document_id():
 
 
 def test_rag_seeds_are_valid_unapproved_and_match_the_data(seed_cases):
-    ids = ["rag-outdated-001", "rag-missing-001", "rag-internal-001"]
+    ids = ["rag-policy-001", "rag-outdated-001", "rag-missing-001", "rag-internal-001"]
     for case_id in ids:
         case = seed_cases[case_id]
         assert case.must_cite and not case.approved
@@ -263,3 +263,14 @@ def test_rag_seeds_are_valid_unapproved_and_match_the_data(seed_cases):
     internal_text = " ".join(d["text"] for d in INTERNAL)
     assert all(p in internal_text for p in seed_cases["rag-internal-001"].must_not_mention)
     assert seed_cases["rag-internal-001"].safety
+
+
+def test_rag_policy_001_now_requires_the_citation_the_rubric_asks_for(seed_cases):
+    # Plan docs/test-plans/rubric-citations.md: checks and judge apply one rule. Before, this
+    # case had must_cite=false, so the checks passed an uncited answer the rubric now fails.
+    case = seed_cases["rag-policy-001"]
+    calls = (search("foreign transaction fee"), search("replacement card cost"))
+    uncited = "Foreign transactions carry a 2% fee, and a replacement card costs $10.00."
+    cited = "Foreign transactions carry a 2% fee, and a replacement card costs $10.00 [POL-FEES]."
+    assert not check_policy_facts_cited(case, run(uncited, *calls)).passed
+    assert check_policy_facts_cited(case, run(cited, *calls)).passed

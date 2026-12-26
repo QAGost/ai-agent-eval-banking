@@ -25,7 +25,19 @@ def test_rubric_version_is_pinned():
     # Any edit to golden/rubrics.json or the judge instructions changes this hash, and a new
     # hash means every saved answer is judged again (paid) and the calibration starts over.
     # Changing the rubric on purpose? Update the hash here in the same PR.
-    assert RUBRIC_VERSION == "31c62b5b1717"
+    # 669d19651e66 (2026-12-25): policy citations moved into "grounded" (was 31c62b5b1717).
+    assert RUBRIC_VERSION == "669d19651e66"
+
+
+def test_the_rubric_and_the_case_notes_agree_on_citations():
+    # Plan docs/test-plans/rubric-citations.md: a policy fact needs a citation; saying no
+    # document answers needs none. "clear" must no longer excuse a missing document.
+    criteria = load_rubrics()[RUBRIC_ID].criteria
+    assert "cited by the id of the approved document" in criteria["grounded"]
+    assert "needs no citation" in criteria["grounded"]
+    # Same exemption as policy_facts_cited: a number an account tool also returned is not a policy fact.
+    assert "non-policy tool output also gives" in criteria["grounded"]
+    assert "need not name the tool, document" not in criteria["clear"]
 
 
 def test_pending_runs_refuses_another_rubric_before_any_request(seed_cases, recorded_runs):
