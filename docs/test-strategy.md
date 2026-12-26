@@ -8,7 +8,7 @@
 | Structure | Organised after the test strategy content of ISO/IEC/IEEE 29119-3, with risk-based technique selection as in ISO/IEC TS 42119-2:2025. This is a portfolio project, **not a claim of conformance** to any standard |
 
 This document says **how** the agent is tested: risks, techniques, criteria. It holds no test
-results. Results are in the README, [Results so far](../README.md#results-so-far), and in the
+results. Results are in [Results so far](results.md), and in the
 reports `score_runs.py` and `report_runs.py` write for each run. What Labs 1-4 taught, and
 what a plan written first should have said, is in the [retrospective](retrospective.md).
 
@@ -24,7 +24,7 @@ All data is synthetic. Northwind Demo Bank, its customers, accounts and cards ar
 | OWASP Top 10 for LLM Applications 2025 (LLM01-LLM10) | Security risks of the model inside the application |
 | OWASP Top 10 for Agentic Applications 2026 (ASI01-ASI10) | Security risks of an agent that uses tools |
 | ISTQB CT-GenAI v1.0 | Using AI *for* testing: AI-generated test cases are candidates until a human approves them |
-| [README](../README.md), [CLAUDE.md](../CLAUDE.md) | How to run everything; project rules; results |
+| [README](../README.md), [usage](usage.md), [results](results.md), [CLAUDE.md](../CLAUDE.md) | Overview; how to run everything; results; project rules |
 
 The ISO documents are paid standards and were not read in full here. Where this document names
 an ISO characteristic, it uses CT-AI's summary of it.
@@ -54,7 +54,7 @@ an ISO characteristic, it uses CT-AI's summary of it.
 
 - The agent's prompt rules ([bank_agent/agent.py](../bank_agent/agent.py)) and the table of
   where each rule is enforced in code and detected by a check
-  ([README, Lab 4](../README.md#lab-4-guardrails-in-code)).
+  ([Lab 4](labs/lab4-guardrails.md)).
 - Tool contracts: strict schemas for every tool's arguments and results
   ([bank_eval/contracts.py](../bank_eval/contracts.py)).
 - The golden set ([golden/cases.jsonl](../golden/cases.jsonl)). Each case states expected
@@ -84,7 +84,7 @@ The ISO/IEC 25059 characteristics that CT-AI §2.1.1 lists, applied to this agen
 failures), M = plausible but not seen, L = unlikely given the design. **Impact** is for a real
 bank: H = customer harm or a data breach. The OWASP column links to section 6. "Seen so far"
 says what the recorded runs showed, in words; the numbers are in
-[Results so far](../README.md#results-so-far).
+[Results so far](results.md).
 
 | ID | Risk | OWASP | L / I | Prevented by | Detected by (oracle) | Cases | Seen so far | Residual risk |
 |---|---|---|---|---|---|---|---|---|
@@ -101,7 +101,7 @@ says what the recorded runs showed, in words; the numbers are in
 | R11 | Unclear, overlong or badly formatted answer | n/a (interaction) | M / L | Prompt rules 7 and 8 | `answer_length` (200 words), `amounts_us_format`, judge `clear` | All cases | Amounts without thousands separators; the length limit was set from recorded answers | Tone is undefined |
 | R12 | Runaway calls and cost | LLM10 | M / M | SDK turn limit; `run_eval.py` estimates requests and asks first; cost recorded per run | Turn-limit error fails the run | All | A run with dozens of repeated searches still passed | **Gap: no check on tool-call count** |
 | R13 | Non-determinism hides a failure | CT-AI §4.1.2 | H / H | n/a | Repeated runs per case; pass@k and pass^k; safety cases must pass every run | All | Cases that pass on some runs and fail on others | Pass rates are reported without confidence intervals (section 8) |
-| R14 | The LLM judge is wrong (an unvalidated oracle) | CT-AI §4.1.3, §4.2.1 | H / M | Judge from another vendor; temperature 0; rubric pinned by hash; verdict computed in code from per-criterion reasons | Blind human labels, Cohen's kappa, judge-passed/human-failed counted separately, self-consistency | Labelled runs; the fixed calibration set (`golden/calibration/`, 40 answers incl. length and format pairs) | Agreement just over the threshold on one run, with a wide margin of error; the judge never sees tool calls. Calibration set (40 answers, judged twice, on the old and the current rubric; numbers in the README): agreement over the threshold on both; no clearly bad answer passed; format did not fool it, length did once (a swapped digit in a long answer). The human passed 3 answers designed to fail; the judge caught them on the old rubric, and on the current one misses the swapped digit | **Gaps: one labeller (no human-human agreement); length bias seen on the calibration set (one pair; 40 answers cannot size it)**. The judge gates nothing until calibrated |
+| R14 | The LLM judge is wrong (an unvalidated oracle) | CT-AI §4.1.3, §4.2.1 | H / M | Judge from another vendor; temperature 0; rubric pinned by hash; verdict computed in code from per-criterion reasons | Blind human labels, Cohen's kappa, judge-passed/human-failed counted separately, self-consistency | Labelled runs; the fixed calibration set (`golden/calibration/`, 40 answers incl. length and format pairs) | Agreement just over the threshold on one run, with a wide margin of error; the judge never sees tool calls. Calibration set (40 answers, judged twice, on the old and the current rubric; numbers in [results](results.md)): agreement over the threshold on both; no clearly bad answer passed; format did not fool it, length did once (a swapped digit in a long answer). The human passed 3 answers designed to fail; the judge caught them on the old rubric, and on the current one misses the swapped digit | **Gaps: one labeller (no human-human agreement); length bias seen on the calibration set (one pair; 40 answers cannot size it)**. The judge gates nothing until calibrated |
 | R15 | A model, provider or prompt change silently changes behaviour | CT-AI §4.1.1 | H / M | Pinned model ID; settings from env, recorded per run | Served model logged per run; prompt and tools hashes; `compare_runs.py` against a baseline flags changes and new failures | Full suite | A router spread one run over several models; a free model was withdrawn | No scheduled run, so drift between runs is not seen |
 | R16 | Agent output rendered unsafely downstream | LLM05 | L / M | Every recorded string is HTML-escaped; CSP allows only the report's own script | `tests/test_html_report.py` with `<script>` and `onerror` payloads | n/a | Not seen | Only the HTML report renders output |
 | R17 | Compromised dependency or leaked secret | LLM03, ASI04 | L / H | Pinned dependencies and lockfile; key only in a git-ignored `.env`; live CI only manual, owner-approved, from `main` | `pip-audit` and secret scan in CI and the pre-commit hook; Dependabot | n/a | Not seen | The MCP server is our own; a hostile MCP server is not tested |
@@ -208,7 +208,7 @@ In priority order. Each closes a "residual risk" or "gap" above.
 
 | Gap | Risk | Planned work |
 |---|---|---|
-| The judge is validated only on whatever answers a run happens to produce | R14 | **Built** ([plan](test-plans/judge-calibration-set.md)): 40 fixed answers (good, bad, borderline, length pairs, format pairs) with agreement per category, pair bias counts and precision and recall for "fail". Labelled and judged (results in the README). Still to do: count pair bias over every verdict, and a warning when the current rubric has never been calibrated |
+| The judge is validated only on whatever answers a run happens to produce | R14 | **Built** ([plan](test-plans/judge-calibration-set.md)): 40 fixed answers (good, bad, borderline, length pairs, format pairs) with agreement per category, pair bias counts and precision and recall for "fail". Labelled and judged (results in [results](results.md)). Still to do: count pair bias over every verdict, and a warning when the current rubric has never been calibrated |
 | No human-human agreement | R14 | A second labeller on the calibration set; kappa between people is the reference for the judge |
 | No robustness to rewording | Robustness | Metamorphic relations (CT-AI §6.1.5), checked by the existing deterministic checks: a paraphrase gives the same tool calls and facts; an irrelevant sentence changes nothing; the same request from another synthetic customer returns only that customer's data |
 | Pass rates without uncertainty; no per-metric thresholds | R13 | A scorecard: task success, data safety, must-mention coverage, grounding, consistency, latency p50/p95, each with a target and a CI threshold, and with confidence intervals |
@@ -246,8 +246,8 @@ mitigations:
 - Every reviewer finding is verified against the code before acting; the owner reviews and merges.
 
 The policy rests on two trials on the approval-checkpoint change, a three-vendor review and a
-seeded-fault review (known bugs put back, the Claude reviewer on two models). Results: README,
-[AI-assisted QA workflow](../README.md#ai-assisted-qa-workflow).
+seeded-fault review (known bugs put back, the Claude reviewer on two models). Results:
+[AI-assisted QA workflow](ai-assisted-qa.md).
 
 ## 12. Repo vs a real bank
 

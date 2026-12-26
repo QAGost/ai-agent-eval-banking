@@ -12,7 +12,7 @@ if [ -x .venv/Scripts/python.exe ] || [ -x .venv/Scripts/python ]; then
 elif [ -x .venv/bin/python ]; then
     PY=.venv/bin/python
 else
-    echo "pre-commit: .venv not found. Create it first (see README Setup)." >&2
+    echo "pre-commit: .venv not found. Create it first (see docs/usage.md, Setup)." >&2
     exit 1
 fi
 

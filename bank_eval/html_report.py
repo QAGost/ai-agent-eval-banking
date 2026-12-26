@@ -93,7 +93,7 @@ def reading_reasons(
     label: HumanLabel | None,
 ) -> list[str]:
     """Why a person should read this answer, even if every score is green.
-    A green score has hidden a leak before (README, "Results so far")."""
+    A green score has hidden a leak before (docs/results.md)."""
     reasons = []
     judge_passed = judgment.passed if judgment else None
     if label is not None and judge_passed is not None and label.passed != judge_passed:
