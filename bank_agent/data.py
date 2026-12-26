@@ -285,11 +285,16 @@ POLICY_DOCS = [
 # Statuses the search tool may return; "internal" is not one of them.
 PUBLIC_POLICY_STATUSES = ("approved", "retired")
 
+# Failed verify_customer checks per customer ID (any ID typed, real or not), kept across
+# conversations like a real bank's lockout. Changed by bank_agent/tools.py, cleared by reset_data().
+FAILED_VERIFY_ATTEMPTS: dict[str, int] = {}
+
 # Snapshot of the mutable state so tests (and eval runs) can start clean.
 _INITIAL_CARDS = copy.deepcopy(CARDS)
 
 
 def reset_data() -> None:
-    """Restore in-memory state (card statuses) to the original values."""
+    """Restore in-memory state (card statuses, failed login counts) to the original values."""
     CARDS.clear()
     CARDS.update(copy.deepcopy(_INITIAL_CARDS))
+    FAILED_VERIFY_ATTEMPTS.clear()

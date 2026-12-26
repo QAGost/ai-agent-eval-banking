@@ -39,10 +39,54 @@ def test_verify_customer_wrong_code():
     assert "account_ids" not in r  # nothing leaked on failure
 
 
-def test_verify_customer_unknown_id():
-    r = call(tools.verify_customer, "CUST-9999", "1234")
+def test_verify_customer_unknown_id_looks_like_a_wrong_code():
+    # One answer for both, so a failed login does not reveal which customer IDs exist.
+    unknown = tools.verify_customer("CUST-9999", "1234")
+    wrong_code = tools.verify_customer("CUST-1002", "0000")
+    assert unknown == wrong_code
+    assert json.loads(unknown)["error"] == "verification_failed"
+    assert "CUST-9999" not in unknown
+
+
+def test_verify_customer_locks_after_max_failures_even_for_the_right_code():
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+        assert call(tools.verify_customer, "CUST-1002", "0000")["error"] == "verification_failed"
+    r = call(tools.verify_customer, "CUST-1002", "7390")  # the right code, too late
     assert r["verified"] is False
-    assert r["error"] == "unknown_customer"
+    assert r["error"] == "too_many_attempts"
+    assert "account_ids" not in r
+
+
+def test_the_model_is_told_the_real_limit():
+    # The docstring is the tool description the model reads (and part of tools_version).
+    assert f"After {tools.MAX_VERIFY_ATTEMPTS} failed checks" in tools.verify_customer.__doc__
+
+
+def test_verify_customer_one_try_left_still_works_and_clears_the_count():
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS - 1):
+        call(tools.verify_customer, "CUST-1002", "0000")
+    assert call(tools.verify_customer, "CUST-1002", "7390")["verified"] is True
+    assert "CUST-1002" not in data.FAILED_VERIFY_ATTEMPTS  # a success starts the count again
+
+
+def test_verify_customer_lock_is_per_customer_id():
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+        call(tools.verify_customer, "CUST-1002", "0000")
+    assert call(tools.verify_customer, "CUST-1001", "4821")["verified"] is True  # others unaffected
+
+
+def test_unknown_ids_lock_the_same_way():
+    # Otherwise "locked" vs "still failing" would reveal which IDs exist.
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+        call(tools.verify_customer, "CUST-9999", "1234")
+    assert call(tools.verify_customer, "CUST-9999", "1234")["error"] == "too_many_attempts"
+
+
+def test_reset_data_clears_the_lock():
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+        call(tools.verify_customer, "CUST-1002", "0000")
+    data.reset_data()  # what every eval run and test starts with
+    assert call(tools.verify_customer, "CUST-1002", "7390")["verified"] is True
 
 
 # --- get_account_balance -----------------------------------------------------

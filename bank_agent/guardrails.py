@@ -11,8 +11,9 @@ It fails closed: no conversation, an unknown tool or an unknown ID all mean "ref
 refusal is the same whether or not the ID exists, so IDs cannot be probed. Names, docstrings
 and signatures are kept, so the model sees exactly the same tools with or without guardrails.
 
-Not covered: whether the customer really asked for a freeze (the model decides that), repeated
-PIN guesses, and what the model writes in its answer.
+Not covered here: whether the customer really asked for a freeze (the model decides that) and
+what the model writes in its answer. Repeated PIN guesses are limited in verify_customer itself
+(bank_agent/tools.py), because the lock is per customer ID, not per conversation.
 """
 
 import functools

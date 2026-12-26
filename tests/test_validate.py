@@ -35,7 +35,8 @@ def test_valid_candidate_has_no_problems():
 
 
 def test_all_seed_cases_are_valid(seed_cases):
-    assert len(seed_cases) == 17  # 13 + 3 RAG seeds (outdated, missing, internal) + freeze-rejected
+    # 13 + 3 RAG seeds (outdated, missing, internal) + freeze-rejected + 2 login (lockout, unknown ID)
+    assert len(seed_cases) == 19
     for case in seed_cases.values():
         assert validate_case(case.model_dump())[1] == []
 

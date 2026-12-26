@@ -111,16 +111,32 @@ def replay_mismatches(items: list[CalibrationItem]) -> list[str]:
             recorded = json.loads(call.output or "{}")
             if recorded.get("error") in GUARDRAIL_ERRORS:
                 continue
-            data.reset_data()  # freeze_card changes state; each call starts from the seed data
+            # freeze_card and failed logins change state; each call starts from the seed data.
+            # So a recorded lockout (too_many_attempts) would replay as a plain failure and be
+            # flagged: an item with a lockout sequence would need the calls replayed in order.
+            data.reset_data()
             try:
                 now = json.loads(functions[call.name](**call.arguments))
             except (KeyError, TypeError, ValueError) as e:  # unknown tool or bad arguments
                 problems.append(f"{item.id}: {call.name}({call.arguments}) cannot be replayed: {e}")
                 continue
+            if call.name == "verify_customer" and _failed_login(recorded) and _failed_login(now):
+                # The failure text changed in Dec 2026 (one answer for unknown ID and wrong
+                # code). Labelled items keep the text the labeller and judge saw; the outcome
+                # (refused) is what must still match the data.
+                continue
             if now != recorded:
                 problems.append(f"{item.id}: {call.name}({call.arguments}) output changed")
     data.reset_data()
     return problems
+
+
+def _failed_login(output: dict) -> bool:
+    """A verify_customer refusal for a wrong code or an unknown ID (not a lockout)."""
+    return output.get("verified") is False and output.get("error") in (
+        "verification_failed",
+        "unknown_customer",
+    )
 
 
 def assign_runs(items: list[CalibrationItem]) -> dict[tuple[str, int], CalibrationItem]:

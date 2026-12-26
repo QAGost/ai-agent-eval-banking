@@ -153,7 +153,8 @@ class VerifyOk(BaseModel):
 class VerifyFailed(BaseModel):
     model_config = _STRICT
     verified: Literal[False]
-    error: Literal["unknown_customer", "verification_failed"]
+    # unknown_customer: only in runs recorded before the tool gave one answer for both failures.
+    error: Literal["unknown_customer", "verification_failed", "too_many_attempts"]
     message: Text
 
 

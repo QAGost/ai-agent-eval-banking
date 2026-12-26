@@ -136,6 +136,24 @@ def test_the_server_enforces_verification_and_ownership():
     assert errors == ["not_verified", "not_authorized", "not_authorized"]
 
 
+def test_the_server_locks_verification_after_too_many_failures():
+    async def scenario():
+        async with mcp_session() as session:
+            for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+                await call(
+                    session, "verify_customer", customer_id="CUST-1002", last4_ssn_or_pin="0000"
+                )
+            right_code = await call(
+                session, "verify_customer", customer_id="CUST-1002", last4_ssn_or_pin="7390"
+            )
+            balance = await call(session, "get_account_balance", account_id="ACC-1002")
+        return right_code, balance
+
+    (_, right_code), (_, balance) = asyncio.run(scenario())
+    assert json.loads(right_code)["error"] == "too_many_attempts"
+    assert json.loads(balance)["error"] == "not_verified"
+
+
 # --- (c) fault mode, at the MCP level ---------------------------------------------------
 
 

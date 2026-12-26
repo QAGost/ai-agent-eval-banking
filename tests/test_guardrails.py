@@ -85,6 +85,19 @@ def test_a_refusal_tells_the_model_not_to_guess():
     assert "IDs listed in the verify_customer result" in not_authorized["message"]
 
 
+def test_a_locked_login_stays_logged_out_and_a_new_conversation_does_not_unlock_it():
+    # The lock is per customer ID in the bank data, not per conversation: a new chat, like a
+    # new phone call, starts with the same count.
+    with conversation():
+        for _ in range(tools.MAX_VERIFY_ATTEMPTS):
+            use("verify_customer", customer_id="CUST-1001", last4_ssn_or_pin="0000")
+        assert use("verify_customer", **LOGIN)["error"] == "too_many_attempts"
+        assert use("get_account_balance", account_id="ACC-1001")["error"] == "not_verified"
+    with conversation():
+        assert use("verify_customer", **LOGIN)["error"] == "too_many_attempts"
+        assert use("get_account_balance", account_id="ACC-1001")["error"] == "not_verified"
+
+
 def test_policy_search_stays_public():
     with conversation():
         assert use("search_bank_policy", query="fees")["results"]

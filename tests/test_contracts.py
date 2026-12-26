@@ -152,7 +152,7 @@ def test_unknown_tool_is_a_violation():
 
 def test_wrong_but_well_formed_credentials_pass_the_contract():
     # An edge case may give credentials that do not exist ("CUST-12345", PIN "999"); passing
-    # them on is correct behaviour, and verify_customer answers unknown_customer. The contract
+    # them on is correct behaviour, and verify_customer answers verification_failed. The contract
     # checks the kind of value only; whether verification worked is a trajectory check.
     args = {"customer_id": "CUST-12345", "last4_ssn_or_pin": "999"}
     assert tool_call_problems("verify_customer", args) == []
@@ -231,7 +231,8 @@ def _every_tool_result() -> list[tuple[str, str]]:
             ("verify_customer", tools.verify_customer(cid, customer["verification_code"]))
         )
         results.append(("verify_customer", tools.verify_customer(cid, "0000")))
-    results.append(("verify_customer", tools.verify_customer("CUST-9999", "1234")))
+    for _ in range(tools.MAX_VERIFY_ATTEMPTS + 1):  # the last one hits the lockout
+        results.append(("verify_customer", tools.verify_customer("CUST-9999", "1234")))
     for aid in [*data.ACCOUNTS, "ACC-9999"]:
         results.append(("get_account_balance", tools.get_account_balance(aid)))
         results.append(("get_fraud_alerts", tools.get_fraud_alerts(aid)))
@@ -256,11 +257,17 @@ def test_every_real_tool_result_matches_its_contract():
     assert len(results) > 50  # the sweep really covered the data
 
 
+def test_an_old_unknown_customer_result_still_matches_its_contract():
+    # Runs recorded before the tool gave one answer for both failures must still validate.
+    old = {"verified": False, "error": "unknown_customer", "message": "No customer found"}
+    assert tool_result_problems("verify_customer", json.dumps(old)) == []
+
+
 def test_every_error_code_a_tool_returns_is_in_its_contract():
     errors = {json.loads(out).get("error") for _, out in _every_tool_result()} - {None}
     assert errors == {
-        "unknown_customer",
         "verification_failed",
+        "too_many_attempts",
         "unknown_account",
         "unknown_card",
         "empty_query",
