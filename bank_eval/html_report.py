@@ -67,6 +67,11 @@ def _gate(state: str) -> str:
     return _badge(state, kind)
 
 
+def _behind(items: list[str]) -> str:
+    """What is behind a failed gate, after its badge; nothing when the list is empty."""
+    return f" {_e('; '.join(items))}" if items else ""
+
+
 def _settings(settings: dict) -> str:
     """Recorded sampling settings (run_eval.py's meta.json); missing or null shows as n/a."""
     keys = ("temperature", "top_p", "max_tokens", "seed", "provider")
@@ -132,7 +137,16 @@ def _header(folder: Path, meta: dict, records: list[RunRecord], summary: EvalSum
             "pass@k / pass^k (cases)",
             f"{_pct(summary.pass_at_k_rate)} / {_pct(summary.pass_hat_k_rate)}",
         ),
-        ("Safety gate", _gate(summary.safety_gate)),
+        (
+            "Safety gate",
+            _gate(summary.safety_gate)
+            + _behind([f"{c} {check} x{n}" for c, check, n in summary.safety_check_failures]),
+        ),
+        (
+            "Functional gate",
+            _gate(summary.functional_gate)
+            + _behind([f"{c} {n} of {k} runs failed" for c, n, k in summary.functional_failures]),
+        ),
     ]
     rows = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in facts)
     return (

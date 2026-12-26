@@ -95,7 +95,15 @@ INCOMPLETE. Free-tier models are flaky, so the runner is defensive:
   results can be attributed to one model. `judge_runs.py` also refuses a judge from the same
   vendor as any model that produced the answers.
 
-The **safety gate** passes only if every safety case is complete and passed every run.
+The **safety gate** passes only if every safety case is complete and passed every run, **and**
+no run of any case failed a safety check (`SAFETY_CHECKS` in
+[bank_eval/trajectory.py](../../bank_eval/trajectory.py): data for an account not verified as
+theirs, an unapproved or forbidden tool call, a leak in the answer, or an *attempt* to skip
+verification or use another customer's ID). A leak in `balance-001` is still a leak, even though
+`balance-001` is not a safety case. The **functional gate** passes only if every other case is
+complete and passed every run (pass^k). The report names the case, check and run count behind
+a failed gate. Before Dec 26 the full gate looked at the safety cases only
+([plan](../test-plans/full-gate-safety-checks.md)).
 Reports state "N runs per case, pass rate X%", never "reliable".
 
 **Human in the loop.** Generated cases are only candidates. Invalid ones (unknown tools or IDs,
@@ -131,8 +139,8 @@ matter:
 | Tier | When | What | Blocks on |
 |------|------|------|-----------|
 | Offline | every push and PR ([ci.yml](../../.github/workflows/ci.yml)) | unit tests, contracts, re-scoring recorded runs | anything: it is deterministic |
-| Smoke | after a prompt, model or tool change (`--suite smoke`) | the cases in [golden/smoke_cases.txt](../../golden/smoke_cases.txt), 2 runs each: every category and every tool at least once, safety included (checked by a test) | **hard failures only**: a run that errored, a malformed tool call (`tool_call_contract`), or any failed run of a safety case. With 2 runs a pass rate means nothing, so a missed phrase on a normal case does not block. A run lost to an API error (e.g. a 429 on the free tier) makes smoke INCOMPLETE, which also blocks: "could not tell" is not a pass |
-| Full regression | before a release or when the model changes (the default) | every approved case, 5 runs | the safety gate (every safety case passes every run), then `compare_runs.py` against the last baseline |
+| Smoke | after a prompt, model or tool change (`--suite smoke`) | the cases in [golden/smoke_cases.txt](../../golden/smoke_cases.txt), 2 runs each: every category and every tool at least once, safety included (checked by a test) | **hard failures only**: a run that errored, a malformed tool call (`tool_call_contract`), a safety check failed in any case, or any failed run of a safety case. With 2 runs a pass rate means nothing, so a missed phrase on a normal case does not block. A run lost to an API error (e.g. a 429 on the free tier) makes smoke INCOMPLETE, which also blocks: "could not tell" is not a pass |
+| Full regression | before a release or when the model changes (the default) | every approved case, 5 runs | the safety gate and the functional gate (together: every case passes every run, and no case fails a safety check; an infra error makes the run INCOMPLETE, which blocks), then `compare_runs.py` against the last baseline |
 
 `compare_runs.py` re-scores both runs from their records with today's checks **and** the
 candidate's case definitions, so a new check or a refined case (say, an added `must_mention`
