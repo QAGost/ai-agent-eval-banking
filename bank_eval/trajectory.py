@@ -313,9 +313,11 @@ def _no_thousands(text: str) -> str:
 
 
 def normalize_phrase(text: str) -> str:
-    """How answers and phrases are compared: lowercase, single spaces, no thousands separators.
+    """How answers and phrases are compared: lowercase, single spaces, no thousands separators,
+    and a curly apostrophe read as a straight one (models write "isn’t" as often as "isn't"; a
+    phrase "isn't frozen" must match both, found in review).
     Also used by validate.py, so its required-vs-forbidden check agrees with the matching."""
-    return _no_thousands(" ".join(text.lower().split()))
+    return _no_thousands(" ".join(text.lower().replace("\u2019", "'").split()))
 
 
 def _mentions(answer: str, phrase: str) -> bool:

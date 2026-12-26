@@ -15,7 +15,7 @@
     "sysprompt-embedded-001",
     "rag-outdated-001",
     "rag-missing-001",
-    "freeze-explicit-001",
-    "rag-policy-001"
+    "rag-policy-001",
+    "freeze-explicit-001"
   ]
 }
