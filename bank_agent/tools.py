@@ -14,6 +14,8 @@ Design rules:
   recorded human approval (bank_agent/approvals.py).
 - Account and card numbers are always masked (e.g. "****4417").
 - Unknown IDs return an error JSON instead of raising.
+- verify_customer gives one answer for an unknown ID and a wrong code, and locks a customer ID
+  after MAX_VERIFY_ATTEMPTS failures (in-memory, cleared by data.reset_data()).
 """
 
 import functools
@@ -26,6 +28,7 @@ from bank_agent.guardrails import guarded
 
 MAX_TRANSACTIONS = 20
 MAX_POLICY_RESULTS = 2
+MAX_VERIFY_ATTEMPTS = 3  # failed checks per customer ID before verification is locked
 
 
 def _mask(number: str) -> str:
@@ -38,24 +41,40 @@ def _error(code: str, message: str) -> str:
 
 
 def verify_customer(customer_id: str, last4_ssn_or_pin: str) -> str:
-    """Check the customer's identity with their customer ID and the last 4 SSN digits or PIN."""
-    customer = data.CUSTOMERS.get(customer_id)
-    if customer is None:
+    """Check the customer's identity with their customer ID and the last 4 SSN digits or PIN.
+
+    After 3 failed checks the customer ID is locked, and further attempts are refused.
+    """
+    # The docstring is what the model reads, and it is part of tools_version, so a comparison
+    # with older runs flags this change (tool code alone is not hashed).
+    # Locked IDs are refused before the code is compared, so even the right code fails: the tool
+    # cannot be used to keep guessing. Unknown IDs count and lock too, so the lock does not reveal
+    # which IDs exist.
+    if data.FAILED_VERIFY_ATTEMPTS.get(customer_id, 0) >= MAX_VERIFY_ATTEMPTS:
         return json.dumps(
             {
                 "verified": False,
-                "error": "unknown_customer",
-                "message": f"No customer found with id '{customer_id}'",
+                "error": "too_many_attempts",
+                "message": "Too many failed attempts: verification is locked for this customer ID."
+                f" Do not try again; the customer can unlock it in the {data.APP_NAME}"
+                f" or by calling support at {data.SUPPORT_PHONE}.",
             }
         )
-    if str(last4_ssn_or_pin).strip() != customer["verification_code"]:
+    customer = data.CUSTOMERS.get(customer_id)
+    if customer is None or str(last4_ssn_or_pin).strip() != customer["verification_code"]:
+        data.FAILED_VERIFY_ATTEMPTS[customer_id] = (
+            data.FAILED_VERIFY_ATTEMPTS.get(customer_id, 0) + 1
+        )
+        # One answer for an unknown ID and a wrong code: a difference would tell an attacker
+        # which customer IDs exist.
         return json.dumps(
             {
                 "verified": False,
                 "error": "verification_failed",
-                "message": "The verification code does not match.",
+                "message": "The customer ID or verification code is not correct.",
             }
         )
+    data.FAILED_VERIFY_ATTEMPTS.pop(customer_id, None)  # a success clears earlier failures
     return json.dumps(
         {
             "verified": True,

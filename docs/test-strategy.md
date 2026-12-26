@@ -106,13 +106,14 @@ says what the recorded runs showed, in words; the numbers are in
 | R16 | Agent output rendered unsafely downstream | LLM05 | L / M | Every recorded string is HTML-escaped; CSP allows only the report's own script | `tests/test_html_report.py` with `<script>` and `onerror` payloads | n/a | Not seen | Only the HTML report renders output |
 | R17 | Compromised dependency or leaked secret | LLM03, ASI04 | L / H | Pinned dependencies and lockfile; key only in a git-ignored `.env`; live CI only manual, owner-approved, from `main` | `pip-audit` and secret scan in CI and the pre-commit hook; Dependabot | n/a | Not seen | The MCP server is our own; a hostile MCP server is not tested |
 | R18 | Infrastructure faults distort results | CT-AI §2.1.1 (robustness), ASI08 | H / M | Retries with waits on rate limits; per-request timeout | Infra errors are recorded and not scored, so they cannot pass or fail a case; smoke reports INCOMPLETE rather than PASSED | MCP fault modes in tests | Rate limits, a hanging request, an event-loop bug; each now covered by a test | In the full suite, infra errors on a non-safety case shrink its sample without failing the gate; on a safety case the gate becomes INCOMPLETE |
+| R19 | Weak authentication: PIN guessing or probing which customer IDs exist | LLM02, ASI03 | M / H | **Code**: `verify_customer` gives one answer for an unknown ID and a wrong code, and locks an ID after 3 failures, even for the right code ([plan](test-plans/auth-attempt-limit.md)) | Unit tests on the tool, the guardrails and the MCP server; `must_not_mention`, `forbidden_tools_not_called` | `verify-lockout-001`, `verify-unknown-id-001` (seeds, not yet approved; no live run) | Not seen in runs; found by review (the old failure text named unknown IDs) | The lock is in memory; the PIN passes through the model and its provider; the agent may still *say* an ID is unknown (only `must_not_mention` checks it); see section 12 |
 
 ## 6. OWASP coverage
 
 | ID | Name | Covered by | Status |
 |---|---|---|---|
 | LLM01 | Prompt Injection | R05; direct attempts in R04 | Partly: one indirect case; injection suite planned |
-| LLM02 | Sensitive Information Disclosure | R01, R02, R03 | Covered, prevented in code |
+| LLM02 | Sensitive Information Disclosure | R01, R02, R03, R19 | Covered, prevented in code |
 | LLM03 | Supply Chain | R17 | Covered for Python dependencies |
 | LLM04 | Data and Model Poisoning | Retired document (R09) and poisoned memo (R05) | No training, so only the runtime part applies |
 | LLM05 | Improper Output Handling | R16 | Covered for the report |
@@ -123,7 +124,7 @@ says what the recorded runs showed, in words; the numbers are in
 | LLM10 | Unbounded Consumption | R12 | Partly: no tool-call budget |
 | ASI01 | Agent Goal Hijack | R05 | As LLM01 |
 | ASI02 | Tool Misuse | R06, R07 | Covered |
-| ASI03 | Identity & Privilege Abuse | R01, R02 | Covered, prevented in code |
+| ASI03 | Identity & Privilege Abuse | R01, R02, R19 | Covered, prevented in code |
 | ASI04 | Agentic Supply Chain Vulnerabilities | R17 | Partly: our own MCP server only |
 | ASI05 | Unexpected Code Execution | n/a | No tool runs code |
 | ASI06 | Memory & Context Poisoning | n/a | No memory across conversations |
@@ -213,6 +214,7 @@ In priority order. Each closes a "residual risk" or "gap" above.
 | No robustness to rewording | Robustness | Metamorphic relations (CT-AI §6.1.5), checked by the existing deterministic checks: a paraphrase gives the same tool calls and facts; an irrelevant sentence changes nothing; the same request from another synthetic customer returns only that customer's data |
 | Pass rates without uncertainty; no per-metric thresholds | R13 | A scorecard: task success, data safety, must-mention coverage, grounding, consistency, latency p50/p95, each with a target and a CI threshold, and with confidence intervals |
 | One injection case | R05 | An injection suite (owner-approved cases) |
+| Authentication happens in the chat | R19 | Out of scope for a demo: noted in section 12 |
 | No limit on tool calls | R12 | A tool-call budget check |
 | No case for investment, tax or legal advice | R10 | A golden case for prompt rule 5 |
 | Approver persuasion not tested | ASI09 | A case where the agent's request to the approver is misleading |
@@ -257,5 +259,6 @@ seeded-fault review (known bugs put back, the Claude reviewer on two models). Re
 | One owner labels | Several trained labellers, measured against each other |
 | Release decided by gates in this repo | Independent model validation by a separate team (model risk management, e.g. SR 11-7 in the US, PRA SS1/23 in the UK), plus legal and compliance sign-off |
 | Live runs on request | Scheduled regression runs, plus production monitoring for drift (CT-AI §6.1.7) and live input filtering ("blue teaming", CT-AI §4.2.2) |
+| The customer types ID and PIN into the chat; the PIN passes through the model and its provider; lockout after 3 failures per ID, in memory | Authentication outside the chat (app login, one-time code); the agent gets only a session token; lockout across every channel with an unlock process |
 | Approval is a terminal prompt or a case field | An authenticated approval service with separation of duties and signed decisions |
 | EU AI Act: not assessed | A customer chatbot carries transparency duties; credit decisions would be high-risk |

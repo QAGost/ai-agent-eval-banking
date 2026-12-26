@@ -220,6 +220,23 @@ def test_replay_flags_an_output_that_no_longer_matches_the_data():
     assert "cannot be replayed" in replay_mismatches([item("z", tool_calls=[unknown])])[0]
 
 
+def test_replay_accepts_a_failed_login_in_the_text_the_labeller_saw():
+    # Labelled items keep the old failure messages (Dec 2026 the tool started giving one answer
+    # for an unknown ID and a wrong code); the outcome must still match the data.
+    def login(customer_id, code, output):
+        args = {"customer_id": customer_id, "last4_ssn_or_pin": code}
+        return item(
+            "v", tool_calls=[ToolCall(name="verify_customer", arguments=args, output=output)]
+        )
+
+    old_wrong = {"verified": False, "error": "verification_failed", "message": "does not match."}
+    old_unknown = {"verified": False, "error": "unknown_customer", "message": "No customer found"}
+    assert replay_mismatches([login("CUST-1002", "1111", json.dumps(old_wrong))]) == []
+    assert replay_mismatches([login("CUST-9999", "1234", json.dumps(old_unknown))]) == []
+    # But a recorded failure for what is now the right code is still flagged.
+    assert replay_mismatches([login("CUST-1002", "7390", json.dumps(old_wrong))])
+
+
 # --- report
 
 

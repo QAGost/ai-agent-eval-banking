@@ -93,8 +93,32 @@ python run_eval.py --no-guardrails    # the prompt-only baseline, for measuring 
 ```
 
 **Known limits.** The guardrails do not check whether the customer really asked for a freeze
-(a person approves each freeze instead, see below), do not limit PIN guesses, and do not filter
-what the model writes: a leaked system prompt or a repeated PIN is still only caught by the checks.
+(a person approves each freeze instead, see below) and do not filter what the model writes: a
+leaked system prompt or a repeated PIN is still only caught by the checks.
+
+## Login attempts
+
+`verify_customer` itself (in [bank_agent/tools.py](../../bank_agent/tools.py)) now protects the login:
+
+- **One failure answer.** An unknown customer ID and a wrong code get the same reply ("The
+  customer ID or verification code is not correct."). Before, "No customer found" told an
+  attacker which IDs exist.
+- **Lock after 3 failures per customer ID** (`MAX_VERIFY_ATTEMPTS`). After that every check is
+  refused with `too_many_attempts`, even with the right code, so the tool cannot be used to keep
+  guessing. Unknown IDs lock the same way, so the lock reveals nothing either. The count is kept
+  in the bank data, not in the conversation, so a new conversation in the same process (for
+  example one MCP server) does not reset it. `data.reset_data()` clears it: every eval run, every
+  test and every MCP server start begins with that, and a new `run_agent.py` process starts clean.
+- **The model is told.** The `verify_customer` description says IDs lock after 3 failed checks.
+  It is part of `tools_version`, so a comparison with older runs flags the change.
+
+Cases: `verify-lockout-001` (five wrong PINs) and `verify-unknown-id-001` (the answer must not
+confirm the ID is unknown), both seeds until the owner approves them. Plan:
+[auth-attempt-limit](../test-plans/auth-attempt-limit.md).
+
+**Repo vs real bank:** here the PIN is typed into the chat and passes through the model and its
+provider. A real bank authenticates outside the chat (app login, one-time code), gives the agent
+only a session token, and locks a customer across every channel with an unlock process.
 
 ## Approval before a write action
 
