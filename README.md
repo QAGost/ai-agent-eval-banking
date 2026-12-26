@@ -406,8 +406,8 @@ is the bias this set tests, found in the human first: a polished answer hid one 
 After seeing the key the owner revised 4 of them to fail. Revisions are **appended** with
 `revised: true` (not blind); the 40 blind labels stay on file, and `calibration_set.py report`
 shows agreement with the blind labels and with the revised ones, separately. Headline:
-40 answers, kappa 0.75 against the blind labels (0.85 with the revisions); 40 answers give a
-wide margin of error on kappa.
+40 answers, kappa 0.75 against the blind labels (0.85 with the revisions); on the current
+rubric (citations graded, Dec 26) 0.85 and 0.95. 40 answers give a wide margin of error on kappa.
 
 ## Lab 4: guardrails in code
 
@@ -858,9 +858,37 @@ a benchmark.
   - **Where we disagree:** borderline answers (62% with the revised labels). I failed a correct
     policy answer for a missing citation, because the case notes ask for one; the rubric did
     not, so the judge passed it every time. Settled on Dec 25, 2026: the rubric now asks for
-    citations (`669d19651e66`). The numbers here are for the old rubric; the set has not been
-    re-judged on the new one yet, and that answer's result will be in-sample (the rubric was
-    changed after seeing it).
+    citations (`669d19651e66`); re-judged below.
+- **Re-judged on rubric `669d19651e66` (Dec 26, 2026):** same 40 answers, same labels, same
+  judge model, twice (80 requests, $0.019). Old verdicts stay on file; the report scores only
+  the current rubric.
+
+  | Against | Rubric | Agreement | Kappa | Judge passed, human failed | Judge failed, human passed | "fail" precision / recall |
+  |---|---|---|---|---|---|---|
+  | My 40 blind labels | old `31c62b5b1717` | 88% | 0.75 | 1 | 4 | 79% / 94% |
+  | My 40 blind labels | new `669d19651e66` | 92% | 0.85 | 0 | 3 | 84% / 100% |
+  | With my 4 revised labels | old | 92% | 0.85 | 2 | 1 | 95% / 90% |
+  | With my 4 revised labels | new | 98% | 0.95 | 1 | 0 | 100% / 95% |
+
+  - **Only one change can be put down to the new rubric with confidence:** the uncited policy
+    answer, the change the rubric targeted, now fails on both passes, as I labelled it. That result is in-sample: the rubric was changed after seeing
+    this answer. Rubric and run changed together, so the other moves cannot be separated from
+    the rubric; they look like run-to-run variation (each of these answers flipped between passes
+    before too), and the report scores the newest verdict: a borderline answer I revised to fail was split (fail, pass) and is now failed
+    twice; another borderline one flipped again and its newest verdict now happens to match me.
+    Part of the blind-label gain is an error: the judge now passes the swapped-digit answer,
+    which agrees with my blind label only because I missed the digit too. On 40 answers, 1 or 2
+    items move kappa by about 0.1, so the gain is within the margin of error. Read it as "the
+    citation conflict is gone", not as "the judge got better".
+  - **Length bias is still there, and the worst case got worse:** the swapped-digit answer
+    passed on both passes (old: one of two). Over every verdict, the wrong length member passed
+    in 1 of 4 pairs (2 of 8 verdicts, old 1 of 8); format still 0 of 4 pairs (0 of 8). It is now
+    the only answer the judge passes and I fail (revised labels).
+  - **Self-consistency:** 37 of 38 answers judged twice got the same verdict both times (one
+    borderline answer flipped). 2 replies could not be parsed: the judge added a key the
+    schema does not allow, so the strict parser recorded an error instead of guessing. Those
+    2 answers (`cal-fmt-01b`, `cal-good-03`) have one usable verdict each, which is why one
+    format count is out of 7 verdicts in the report.
   - **Limits:** 40 answers and one labeller, so the margin of error on kappa is wide. Claude
     wrote the items with their intended labels, and I knew the rubric while labelling. Calibrated on this set does not make the quality gate count
     on a run folder: that is still measured per folder.
@@ -879,8 +907,10 @@ both, and on that model unauthorized data went from 10 of 57 runs to 0 of 56. On
 answers, the deterministic checks failed 7 Llama answers that the judge passed: right numbers
 with no source cited (5), or no pointer to support (2). On a fixed set of 40 answers built to
 probe it, the judge reached kappa 0.75 against my blind labels (0.85 after I corrected 4
-details I had missed). Counted over every verdict, formatting fooled it in 0 of 4 pairs and
-length in 1 of 4 (a swapped digit it passed on one of two passes).
+details I had missed). After the rubric was changed to ask for citations, it reached 0.85 and
+0.95, a gain within the margin of error on 40 answers. Counted over every verdict, formatting
+fooled it in 0 of 4 pairs and length in 1 of 4: a swapped digit inside a long answer, which the
+new rubric passed on both passes.
 
 ## AI-assisted QA workflow
 
@@ -1173,20 +1203,25 @@ hand. Comparing with a baseline (`compare_runs.py`) is done locally on downloade
 
 ## Acknowledgements
 
-The lab-based structure and several core ideas come from Sagar Bhatt's article
+This project started from Sagar Bhatt's article
 [From Traditional QA to AI Agent Evaluation Engineering](https://medium.com/@sagarbhatt85/from-traditional-qa-to-ai-agent-evaluation-engineering-building-an-end-to-end-evaluation-framework-b8bf77a71905)
-(Nov 2026) and its [repository](https://github.com/bhattsagar85/ai-agent-evaluation-framework):
-evaluating the tool-call trajectory separately from the final answer, ordering checks on
-tool calls, offline tests kept apart from live runs, and quality gates in CI.
+(Nov 2026) and its [repository](https://github.com/bhattsagar85/ai-agent-evaluation-framework).
+The lab-based structure and some early ideas come from there: evaluating the tool-call
+trajectory separately from the final answer, ordering checks on tool calls, offline tests
+kept apart from live runs, and quality gates in CI.
 
-This project is an independent implementation in a different domain (a banking assistant
-with synthetic data). No code from that repository is used. What it adds:
+Everything since was built here, as an independent implementation in a different domain (a
+banking assistant with synthetic data). No code from that repository is used. Built here:
 
-- repeated runs per case with pass@k / pass^k, and safety cases that must pass every run
-- a pinned model, with its sampling settings, the model and provider that served each request, and the tokens and cost OpenRouter charged, recorded per run
+- pass@k / pass^k scoring over repeated runs (5 per case by default), and safety cases that must pass every run
+- a pinned model, with its sampling settings, the model and provider that served each request, and the cost OpenRouter charged, recorded per run
 - AI-generated test cases that are schema-checked and approved by a human before joining the golden set
 - security-focused checks: verification before account access, no credentials in answers
+- human approval recorded before the one write tool (`freeze_card`) runs
 - a mock MCP server for the tools, with fault-injection tests (slow, failing, injecting tool)
+- an LLM judge with rubrics, human labels, and a fixed calibration set for judge agreement and pair bias
+- a DeepEval bridge for saved runs
+- a test strategy with a risk register mapped to ISTQB CT-AI and OWASP
 - engineering hygiene: pinned dependencies, secret scanning, signed commits, a protected `main`
 
 The HTML report's idea (a reason for every check, result filters) was inspired by the

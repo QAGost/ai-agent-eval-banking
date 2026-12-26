@@ -55,6 +55,9 @@ Re-judge the 40 calibration items on the new rubric (`--repeat 2`, 80 requests, 
 judge model). Report old and new rubric side by side. Caveat to state: the rubric was changed
 after a disagreement was seen, so the new result on `cal-border-02` is in-sample.
 
+Done 2026-12-26 (owner asked): 80 requests, $0.019. `cal-border-02` now fails on both passes;
+results and caveats in the README ("Re-judged on rubric `669d19651e66`").
+
 ## 5. Exit
 
 Checks green; README (rubric section, calibration results), strategy (R09, R14 rows) and this
