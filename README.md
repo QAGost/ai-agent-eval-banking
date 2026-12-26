@@ -546,8 +546,8 @@ decisions made before an error stay in the record. Checked by breaking it on pur
 pause off in direct mode 15 tests fail, and without it on the MCP client both MCP tests fail. No
 live run yet.
 
-Reviewed by three models from three vendors (the `reviewer` subagent, Antigravity, Copilot with
-MAI Code 2 Flash) on the same brief; the findings that held up when checked against the code are
+Reviewed by three models from three vendors (the `reviewer` subagent on Claude, Gemini via
+Antigravity, Copilot with MAI Code 2 Flash) on the same brief; the findings that held up when checked against the code are
 fixed above (rejection stated as facts, the argument-aware simulated human, the stronger
 `writes_approved`, the missing tests).
 
@@ -897,6 +897,22 @@ AI is used in two places, and AI output is never trusted unchecked:
   - `reviewer`: reviews every code, test, CI or dependency change against the project rules
     (secrets, synthetic data, masking, offline tests, evaluation rules) before a commit.
     Docs-only changes get a self-check instead, to keep token cost proportional to risk.
+    High-risk changes (approvals, guardrails, write tools, safety checks) also get a second
+    review on another vendor's model: Gemini (`gemini-4-hydrogen-high`, pinned), run through
+    Google's Antigravity tool. The author and the `reviewer` are
+    both Claude, so they share blind spots: an accepted risk, with its mitigations in
+    [Roles and independence](docs/test-strategy.md#11-roles-and-independence). Two trials on
+    the approval-checkpoint change (Dec 2026) set this policy:
+    - **Three vendors, same brief:** the Claude reviewer's 6 findings all held up; Gemini (via
+      Antigravity, its default model then) found the two most serious approval bugs, which the
+      Claude reviewer missed.
+    - **Seeded faults:** 5 known bugs put back into that change, with the tests, comments and
+      README lines that gave them away removed (all tests still passed). The Claude reviewer
+      caught about 2.5 of 5 on its default model (Opus) and about 1.5 of 5 on Sonnet, with
+      more noise and one false must-fix. Both missed the same two approval-logic bugs, and the
+      Opus review stated that the checkpoint failed closed on every path, which was false. So
+      Sonnet is not used for reviews. One change, one run per model: evidence, not a benchmark.
+    - The trial also found 3 real issues in the current code (to be fixed in their own PR).
 
 ## Setup
 

@@ -225,12 +225,29 @@ In priority order. Each closes a "residual risk" or "gap" above.
 |---|---|
 | Test manager, case approver, human labeller, approver of live runs | Repository owner |
 | Author of code, checks and drafts | Claude Code, under the owner's direction |
-| Code review | `reviewer` subagent for every code, test, CI or dependency change; owner merges |
+| Code review | `reviewer` subagent (Claude) for every code, test, CI or dependency change; on high-risk changes also Gemini (Google, pinned `gemini-4-hydrogen-high`) via Antigravity on the same brief; owner merges |
 | Proxy oracle | An LLM judge from another vendor than the agent models |
 
 **Independence is limited.** The same person designs the cases, labels the answers and approves
 the changes, and the AI that writes the checks also drafts the cases. Blind labelling and
 human approval reduce that, but they do not replace a second, independent reviewer.
+
+**Accepted risk: the author and the reviewer are the same model.** Best practice is a reviewer
+that did not write the code; here Claude writes the code and a Claude subagent reviews it, so
+they share blind spots. The subagent starts from a fresh context, but the author writes its brief.
+Accepted because the options are limited (one owner, no second human reviewer), with these
+mitigations:
+
+- Oracles that do not share the author's blind spots: deterministic checks and offline tests,
+  CI on every PR, and an LLM judge from another vendor.
+- A second reviewer on another vendor's model (Gemini, run through Google's Antigravity tool
+  with the model pinned) on high-risk changes:
+  approvals, guardrails, write tools, safety checks, eval gates.
+- Every reviewer finding is verified against the code before acting; the owner reviews and merges.
+
+The policy rests on two trials on the approval-checkpoint change, a three-vendor review and a
+seeded-fault review (known bugs put back, the Claude reviewer on two models). Results: README,
+[AI-assisted QA workflow](../README.md#ai-assisted-qa-workflow).
 
 ## 12. Repo vs a real bank
 
