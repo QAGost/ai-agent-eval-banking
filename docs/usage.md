@@ -158,6 +158,11 @@ One self-contained page per run folder, for reading a run rather than only its s
   the judge, its tokens and cost, rubric version, human-label agreement, kappa, and whether the
   judge is calibrated. Each run and judge call also shows its own tokens and cost.
 - **Cases**: passed runs, pass@k, pass^k, judge passes and the failed checks or criteria.
+- **Failure analysis**: failed runs per likely cause (infrastructure, control breach, tool use,
+  orchestration, retrieval, generation). Each failed run card shows its likely cause, the step
+  where it first went wrong, and the other failed checks as consequences. `score_runs.py` prints
+  the same, one line per failed run; `run_eval.py` saves the counts in `summary.json`. The cause
+  is a rule (the first failure in run order), so confirm it by reading the run.
 - **Runs**, filterable (All / Failures / Errors / Read this): the prompt, the answer, every tool
   call in order with its arguments and output, every check with its reason (pass or fail), the
   judge's verdict and reason per criterion, and the human label.
