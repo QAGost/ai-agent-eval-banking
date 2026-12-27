@@ -5,6 +5,8 @@ Usage:
 
 Uses the case snapshot saved with the run, so a later change to golden/cases.jsonl does
 not silently change old results. Useful after improving the scoring checks.
+A failure-analysis section names, for each failed run, the likely cause and the step where it
+first went wrong (bank_eval/failures.py).
 If the run was judged (judge_runs.py), the answer-quality section and the judge's
 calibration against human labels (label_runs.py) are printed too.
 Exit code 1 if the run's suite gate fails or is incomplete (smoke: hard failures; full and
@@ -17,10 +19,11 @@ import sys
 from pathlib import Path
 
 from bank_eval.cases import load_cases
+from bank_eval.failures import analyse_all
 from bank_eval.metrics import summarize
 from bank_eval.quality import quality_from_folder, quality_gate_blocks
 from bank_eval.recorder import load_records
-from bank_eval.report import format_quality, format_summary
+from bank_eval.report import format_failures, format_quality, format_summary
 from bank_eval.suites import gate, gate_blocks
 
 
@@ -37,6 +40,8 @@ def main() -> int:
     suite = meta.get("suite", "full")  # runs from before suites were full or hand-picked
     print(f"Suite: {suite}. Gate: {gate(suite, summary)}")
     failed = gate_blocks(suite, summary)
+    print()
+    print(format_failures(analyse_all(cases, records)))
 
     quality = quality_from_folder(folder, cases, records)
     if quality is not None:

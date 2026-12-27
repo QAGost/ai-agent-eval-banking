@@ -3,6 +3,7 @@
 Wording rule (CLAUDE.md): never claim "reliable"; always state "N runs per case, pass rate X%".
 """
 
+from bank_eval.failures import Failure, cause_counts
 from bank_eval.metrics import EvalSummary
 from bank_eval.quality import MIN_KAPPA, MIN_LABELS, Agreement, Consistency, QualitySummary
 from bank_eval.recorder import UsageTotal
@@ -102,6 +103,36 @@ def format_summary(summary: EvalSummary, model: str) -> str:
                 f"{c} {failed} of {scored}" for c, failed, scored in summary.functional_failures
             )
         )
+    return "\n".join(lines)
+
+
+def format_failure(f: Failure) -> str:
+    """One failed run: case, run, likely cause, where, which checks; then the consequences."""
+    where = f", at {f.step}" if f.step else ""
+    checks = f" ({', '.join(f.cause_checks)})" if f.cause_checks else ""
+    line = f"{f.case_id} run {f.run}: {f.cause}{where}{checks}"
+    if f.consequences:
+        line += f"; also failed: {', '.join(f.consequences)}"
+    return line
+
+
+def format_failures(failures: list[Failure]) -> str:
+    """The failure-analysis section: counts per likely cause, then one line per failed run."""
+    if not failures:
+        return "Failure analysis: no failed or errored runs."
+    infra = sum(f.cause == "infrastructure" for f in failures)
+    scored = len(failures) - infra
+    counts = ", ".join(f"{cause} {n}" for cause, n in cause_counts(failures).items())
+    lines = [
+        (
+            "Failure analysis (likely cause = first matching cause, control breach first;"
+            " step = earliest wrong call; confirm by reading the run)"
+        ),
+        f"{scored} failed scored run(s)"
+        + (f", {infra} infra error(s) not scored" if infra else "")
+        + f": {counts}",
+    ]
+    lines += [f"  {format_failure(f)}" for f in failures]
     return "\n".join(lines)
 
 

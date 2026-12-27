@@ -21,8 +21,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from bank_eval.cases import append_case, load_cases
+from bank_eval.failures import analyse_all, cause_counts
 from bank_eval.metrics import summarize
-from bank_eval.report import format_summary, summary_to_dict
+from bank_eval.report import format_failures, format_summary, summary_to_dict
 from bank_eval.runner import estimate_requests, make_live_executor, run_eval
 from bank_eval.suites import SUITES, default_runs, gate, gate_blocks, select
 from bank_eval.validate import golden_set_problems
@@ -155,7 +156,14 @@ def main() -> int:
     print()
     print(format_summary(summary, model))
     print(f"Suite: {suite}. Guardrails: {guardrails}. Gate: {gate(suite, summary)}")
-    data = summary_to_dict(summary, model) | {"suite": suite, "gate": gate(suite, summary)}
+    failures = analyse_all(cases, records)
+    print()
+    print(format_failures(failures))
+    data = summary_to_dict(summary, model) | {
+        "suite": suite,
+        "gate": gate(suite, summary),
+        "failure_causes": cause_counts(failures),  # likely cause per failed run, counted
+    }
     (out_dir / "summary.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(f"\nSaved to {out_dir}")
     return 1 if gate_blocks(suite, summary) else 0

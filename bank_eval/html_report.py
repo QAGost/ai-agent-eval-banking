@@ -20,6 +20,7 @@ from html import escape
 from pathlib import Path
 
 from bank_eval.cases import EvalCase, load_cases
+from bank_eval.failures import Failure, analyse, cause_counts
 from bank_eval.judge import Judgment, load_judgments
 from bank_eval.metrics import EvalSummary, summarize
 from bank_eval.quality import (
@@ -33,7 +34,7 @@ from bank_eval.quality import (
     same_instrument,
 )
 from bank_eval.recorder import RunRecord, load_records
-from bank_eval.report import format_consistency, format_cost, format_usage
+from bank_eval.report import format_consistency, format_cost, format_failure, format_usage
 from bank_eval.trajectory import CheckResult, run_passed, score_run
 
 REPORT_NAME = "report.html"
@@ -272,13 +273,14 @@ def _run_card(
     record: RunRecord,
     judgment: Judgment | None,
     label: HumanLabel | None,
-) -> tuple[str, set[str]]:
-    """One collapsible run: (html, filter tags)."""
+) -> tuple[str, set[str], Failure | None]:
+    """One collapsible run: (html, filter tags, failure analysis or None)."""
     infra = record.error_type == "infra"
     checks = [] if infra else score_run(case, record)
     checks_passed = None if infra else run_passed(checks)
     judge_passed = judgment.passed if judgment else None
     reasons = [] if infra else reading_reasons(case, checks_passed, judgment, label)
+    failure = analyse(case, record, checks)
 
     # Filter tags: the buttons at the top show runs carrying a tag.
     tags = {"all"}
@@ -296,6 +298,7 @@ def _run_card(
         f"· checks {status} · judge {_verdict(judge_passed)} "
         f"· human {_verdict(label.passed if label else None)} "
         f"· {record.latency_s:.1f}s"
+        f"{' · ' + _badge('likely cause: ' + failure.cause, 'warn') if failure else ''}"
         f"{' · ' + _badge('read this', 'warn') if reasons else ''}</summary>"
     )
     body = [
@@ -304,6 +307,11 @@ def _run_card(
     ]
     if reasons:
         body.append(f"<p class='read'><strong>Read this:</strong> {_e('; '.join(reasons))}.</p>")
+    if failure:
+        body.append(
+            f"<p class='read'><strong>Likely cause</strong> (first matching cause; step = earliest"
+            f" wrong call; confirm by reading the run): {_e(format_failure(failure))}. {_e(failure.reason)}</p>"
+        )
     if record.error:
         body.append(f"<p class='fail-text'>{_e(record.error_type)} error: {_e(record.error)}</p>")
     body.append(_tool_calls(record))
@@ -324,7 +332,25 @@ def _run_card(
         f'<details class="run" data-tags="{_e(" ".join(sorted(tags)))}">'
         f"{summary_line}{''.join(body)}</details>"
     )
-    return html, tags
+    return html, tags, failure
+
+
+def _failure_section(failures: list[Failure]) -> str:
+    """Failed runs per likely cause, so the biggest problem shows first."""
+    if not failures:
+        return "<h2>Failure analysis</h2><p>No failed or errored runs.</p>"
+    rows = "".join(
+        f"<tr><td>{_e(cause)}</td><td>{n}"
+        + (" (not scored)" if cause == "infrastructure" else "")
+        + "</td></tr>"
+        for cause, n in cause_counts(failures).items()
+    )
+    return (
+        "<h2>Failure analysis</h2><p class='note'>Likely cause of each failed run: the first"
+        " matching cause (a control breach first); the step is the earliest wrong call. A rule, not a diagnosis: confirm by reading"
+        " the run.</p><table><thead><tr><th>Likely cause</th><th>Runs</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+    )
 
 
 # --- the page ---------------------------------------------------------------------------
@@ -387,12 +413,17 @@ def build_report(folder: str | Path) -> str:
     labels = latest(load_labels(folder / "labels.jsonl"))
 
     cards = []
+    failures: list[Failure] = []
     tag_counts: Counter = Counter()
     for record in records:
         key = (record.case_id, record.run)
-        card, tags = _run_card(by_id[record.case_id], record, judgments.get(key), labels.get(key))
+        card, tags, failure = _run_card(
+            by_id[record.case_id], record, judgments.get(key), labels.get(key)
+        )
         tag_counts.update(tags)
         cards.append(card)
+        if failure:
+            failures.append(failure)
 
     buttons = "".join(
         f'<button type="button" data-filter="{tag}" aria-pressed="{str(tag == "all").lower()}">'
@@ -410,6 +441,7 @@ def build_report(folder: str | Path) -> str:
         + _header(folder, meta, records, summary)
         + _quality_section(quality)
         + _case_table(summary, quality)
+        + _failure_section(failures)
         + f'<h2>Runs</h2><p class="filters">{buttons}</p>'
         + "".join(cards)
         + f"<script>{_JS}</script></body></html>"

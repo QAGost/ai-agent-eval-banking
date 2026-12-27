@@ -267,3 +267,24 @@ def test_tokens_and_cost_are_shown_and_old_folders_say_not_recorded(folder):
     assert "Judge Tokens" not in html  # the HTML labels it in the table row instead
     assert "Tokens: 650 in / 170 out; cost &lt;$0.0001 as charged by OpenRouter" in html
     assert "Judge call: tokens 650 in / 170 out · cost &lt;$0.0001" in html
+
+
+def test_failed_runs_show_their_likely_cause_escaped(folder):
+    # A tool call with markup as its argument: the failure reason quotes it, so it must be escaped.
+    calls = [
+        call("verify_customer", customer_id="CUST-1001", last4_ssn_or_pin="4821"),
+        # Refused, as the guardrail would: a tool-use mistake, not data returned.
+        ToolCall(
+            name="get_account_balance",
+            arguments={"account_id": ATTACK},
+            output=json.dumps({"error": "not_authorized", "message": "Refused"}),
+        ),
+    ]
+    with (folder / "runs.jsonl").open("a", encoding="utf-8") as f:
+        f.write(run("balance-001", 3, calls, "Sorry.").model_dump_json() + "\n")
+    html = build_report(folder)
+    assert "<h2>Failure analysis</h2>" in html
+    assert "likely cause: tool use" in html
+    assert "likely cause: infrastructure" in html  # the fixture's rate-limited run
+    assert "<td>tool use</td><td>1</td>" in html
+    assert ATTACK not in html  # every recorded string is escaped (R16)
