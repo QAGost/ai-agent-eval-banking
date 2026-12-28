@@ -284,7 +284,7 @@ In priority order. Each closes a "residual risk" or "gap" above.
 |---|---|
 | Test manager, case approver, human labeller, approver of live runs | Repository owner |
 | Author of code, checks and drafts | Claude Code, under the owner's direction |
-| Code review | `reviewer` subagent (Claude) for every code, test, CI or dependency change; on high-risk changes also Gemini (Google, pinned `gemini-4-hydrogen-high`) via Antigravity on the same brief; owner merges |
+| Code review | `reviewer` subagent (Claude) for every code, test, CI or dependency change; owner merges |
 | Proxy oracle | An LLM judge from another vendor than the agent models |
 
 **Independence is limited.** The same person designs the cases, labels the answers and approves
@@ -299,10 +299,14 @@ mitigations:
 
 - Oracles that do not share the author's blind spots: deterministic checks and offline tests,
   CI on every PR, and an LLM judge from another vendor.
-- A second reviewer on another vendor's model (Gemini, run through Google's Antigravity tool
-  with the model pinned) on high-risk changes:
-  approvals, guardrails, write tools, safety checks, eval gates.
 - Every reviewer finding is verified against the code before acting; the owner reviews and merges.
+
+**No second-vendor code review (since 2026-12-28).** From 2026-12-26 to 2026-12-28, high-risk
+changes also got a review from Gemini (Google) through the Antigravity tool. The owner dropped
+it because the tool's quota kept running out, so the review often did not run. This weakens
+independence: in the three-vendor trial, Gemini found the two most serious approval bugs, which
+the Claude reviewer missed. Remaining mitigations are the ones above. In a real team the
+reviewer would be a second human, or at least a model from another vendor.
 
 The policy rests on two trials on the approval-checkpoint change, a three-vendor review and a
 seeded-fault review (known bugs put back, the Claude reviewer on two models). Results:
