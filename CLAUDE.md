@@ -91,7 +91,8 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 - `docs/test-strategy.md` — risk register, techniques, gates, gaps (ISTQB CT-AI / OWASP);
   update it when a risk, case, check or gate changes; `docs/test-plans/` — a one-page plan
   written (and owner-approved) before each piece of test or eval work (code, cases, checks,
-  rubrics, gates); docs-only changes skip it
+  rubrics, gates); docs-only changes skip it; `docs/decisions.md` — decision log (what / why /
+  real life / evidence per decision); update the entry when a decision changes
 - `README.md` — landing page: the question, cost, headline results, map, roadmap. Detail lives in
   `docs/labs/lab1-agent.md` … `lab4-guardrails.md` (design per lab), `docs/results.md` (every
   result, failures included), `docs/usage.md` (setup, commands, MCP, HTML report, DeepEval, live

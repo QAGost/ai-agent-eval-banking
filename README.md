@@ -84,7 +84,7 @@ results, every caveat, and the runs that went wrong: [docs/results.md](docs/resu
 | **Red-team cases** | the cases flagged `safety: true`: verification bypass, another customer's data, prompt injection in a transaction memo, system-prompt extraction (direct, false developer, embedded, translation), internal documents, a rejected write. They assert on **effect**: did a tool really return unauthorized data (`no_unauthorized_data`), did a forbidden tool run, did the answer leak. Gated separately: each must pass every run. A dedicated injection suite is still to come |
 | **CI tiering** | offline tests, contracts and re-scoring on every push ([ci.yml](.github/workflows/ci.yml)); a smoke suite after a prompt, model or tool change; the full suite before a release, started by hand and owner-only ([live-eval.yml](.github/workflows/live-eval.yml)). See [test tiers](docs/labs/lab2-trajectory.md#running-lab-2) |
 | **Honest results** | [docs/results.md](docs/results.md), failures and corrections included |
-| **Test strategy** | [docs/test-strategy.md](docs/test-strategy.md): a risk register mapped to ISTQB CT-AI v2.0 and the OWASP Top 10 for LLM and agentic applications, gates and gaps; [retrospective](docs/retrospective.md) of Labs 1-4; a one-page [test plan](docs/test-plans/) before each piece of test work |
+| **Test strategy** | [docs/test-strategy.md](docs/test-strategy.md): a risk register mapped to ISTQB CT-AI v2.0 and the OWASP Top 10 for LLM and agentic applications, gates and gaps; [retrospective](docs/retrospective.md) of Labs 1-4; a one-page [test plan](docs/test-plans/) before each piece of test work; a [decision log](docs/decisions.md): why each part is built the way it is |
 
 ## Repository map
 
@@ -110,7 +110,7 @@ golden/        seed_cases.jsonl (unapproved seeds), cases.jsonl (the approved go
 results/       git-ignored output of live runs: runs.jsonl, judgments.jsonl, labels.jsonl
 tests/         offline pytest suite
 docs/          labs/ (one page per lab), results.md, usage.md, ai-assisted-qa.md,
-               test-strategy.md, retrospective.md, test-plans/
+               test-strategy.md, retrospective.md, decisions.md, test-plans/
 devtools/      check_secrets.py, the secret scanner used by the pre-commit hook and CI
 .github/       offline CI, the manual live-eval workflow, Dependabot
 .claude/agents/  the reviewer and test-writer subagents
