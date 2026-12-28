@@ -7,7 +7,8 @@ Usage:
 
 Prints a request estimate and asks before spending anything (skip with --yes).
 Results go to results/<timestamp>/: runs.jsonl (every run), cases.jsonl (case snapshot),
-meta.json and summary.json. Re-score later with: python score_runs.py results/<timestamp>
+meta.json, summary.json and traces.jsonl (a step-level trace of every run; read it with
+trace_runs.py). Re-score later with: python score_runs.py results/<timestamp>
 Exit code 1 if the suite's gate fails or is incomplete (bank_eval/suites.py): the safety gate
 for full and hand-picked runs, hard failures only for smoke.
 """
@@ -142,15 +143,23 @@ def main() -> int:
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    records = run_eval(
-        cases,
-        args.runs,
-        executor,
-        out_dir / "runs.jsonl",
-        model,
-        served_log=served_log,
-        model_settings=config,
-    )
+    # A step-level trace of every run, kept local (bank_agent/tracing.py); RunRecord.trace_id
+    # points into it. Also sent to OTEL_EXPORTER_OTLP_ENDPOINT (e.g. local Jaeger) if set.
+    from bank_agent import tracing
+
+    tracing.enable(out_dir / "traces.jsonl")
+    try:
+        records = run_eval(
+            cases,
+            args.runs,
+            executor,
+            out_dir / "runs.jsonl",
+            model,
+            served_log=served_log,
+            model_settings=config,
+        )
+    finally:
+        tracing.disable()  # flushes the OTLP batch before the process ends
 
     summary = summarize(cases, records, args.runs)
     print()

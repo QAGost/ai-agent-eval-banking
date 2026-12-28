@@ -175,6 +175,49 @@ only the Python standard library: no new dependencies, nothing loaded from the i
 page's content-security policy blocks it), and every recorded string is HTML-escaped, because
 answers and tool outputs are model output and one fixture is a prompt injection.
 
+## Step traces (OpenTelemetry)
+
+Every `run_eval.py` run writes `traces.jsonl` next to `runs.jsonl`: one trace per run, one
+OpenTelemetry span per line, linked by `trace_id` in the run record
+([bank_agent/tracing.py](../bank_agent/tracing.py), [plan](test-plans/step-traces.md)).
+
+```bash
+python trace_runs.py results/<timestamp> balance-001            # every run of the case
+python trace_runs.py results/<timestamp> balance-001 --run 3    # one run
+python trace_runs.py results/<timestamp> balance-001 --full     # long text not shortened
+```
+
+A trace holds the agent, each turn, each model call (model, settings, tokens, the messages it
+received and wrote) and each tool call (arguments, result), with start and end times. Span names
+and attributes follow the OpenTelemetry GenAI conventions (`chat <model>`,
+`execute_tool <tool>`, `gen_ai.usage.input_tokens`, ...), so any OTel backend can read them.
+The approval decisions are in the run record, not the trace: `trace_runs.py` prints them, and a
+rejected write shows as a tool call with no result.
+
+**Viewing in Jaeger (optional, local).** With Docker:
+
+```bash
+docker run --rm -p 16686:16686 -p 4318:4318 jaegertracing/jaeger
+```
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` (in `.env` or the shell), run the eval,
+then open http://localhost:16686, pick the service `northwind-bank-agent`, and search by the
+trace ID that `trace_runs.py` prints. Without the variable nothing is sent anywhere.
+`jaegertracing/jaeger` is Jaeger v2 (the v1 `all-in-one` image is deprecated); add a version
+tag to it if you need the same viewer every time.
+
+A run retried after a rate limit leaves the earlier attempt's trace in the file too; the run
+record points to the last attempt's trace, as it records the last attempt.
+
+**What stays local.** The Agents SDK uploads traces to OpenAI by default; here that exporter is
+replaced, not added to. An endpoint that is not this machine (a hosted Langfuse or Honeycomb)
+gets a warning, because the run data then leaves it. Credentials (the PIN or SSN digits) are
+redacted by argument name, by every value passed in that argument, and by masking
+standalone 4-digit groups in the 30 characters after "PIN", "code", "SSN" or "password".
+Customer names, balances and transactions stay in the trace (synthetic data); `runs.jsonl`
+keeps the tool arguments unredacted, as before. Size: about 20 KB per run, mostly because each
+model call repeats the system prompt.
+
 ## DeepEval
 
 [DeepEval](https://github.com/confident-ai/deepeval) is an open-source LLM evaluation

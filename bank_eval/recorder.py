@@ -52,6 +52,9 @@ class RunRecord(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float | None = None
+    # The run's trace in traces.jsonl / an OTLP viewer such as Jaeger (32 hex, the OTel trace
+    # ID; bank_agent/tracing.py). None = tracing was off, or a run recorded before it existed.
+    trace_id: str | None = None
     error: str | None = None
     # "infra" = API/network/rate-limit problem: the run is NOT scored (not the agent's fault).
     # "agent" = the agent itself failed (e.g. hit max_turns): counts as a failed run.

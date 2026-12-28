@@ -34,6 +34,7 @@ class AgentOutput:
     # writes_approved passes as an old run. An executor that can call a write tool must set a
     # list (make_live_executor does), or its writes go unchecked.
     approvals: list[ApprovalDecision] | None = None
+    trace_id: str | None = None  # the run's trace, when tracing is on (RunRecord.trace_id)
 
 
 Executor = Callable[[EvalCase], AgentOutput]
@@ -126,16 +127,22 @@ def run_with_deadline(
     timeout_s: float,
     approver: Approver = reject_all,
     decisions: list[ApprovalDecision] | None = None,
+    trace_id: str | None = None,
+    trace_name: str = "agent run",
 ):
     """One agent run with a total time limit, which includes the approval pauses.
     Raises TimeoutError (an infra error). Write tools wait for `approver` (default: reject);
-    each decision is appended to `decisions` as it is made."""
+    each decision is appended to `decisions` as it is made.
+    trace_id: an SDK trace ID (bank_agent.tracing.new_trace_id): the whole run, approval
+    pauses and a failure included, is one trace under that ID. None = no trace of our own."""
+    from bank_agent import tracing
     from bank_agent.agent import RUN_CONFIG
     from bank_agent.approvals import run_with_approvals
     from bank_agent.guardrails import conversation
 
     async def go():
-        with conversation():  # every run starts unverified
+        traced = tracing.run_trace(trace_name, trace_id) if trace_id else contextlib.nullcontext()
+        with conversation(), traced:  # every run starts unverified
             run = run_with_approvals(
                 agent,
                 prompt,
@@ -233,6 +240,7 @@ def run_eval(
                 record.answer = out.answer
                 record.model_requests = out.model_requests
                 record.approvals = out.approvals
+                record.trace_id = out.trace_id
             # Catch everything on purpose: one bad run is recorded and must not end the eval.
             except Exception as exc:  # noqa: BLE001
                 record.error = f"{type(exc).__name__}: {exc}"[:500]
@@ -243,6 +251,7 @@ def run_eval(
                 # writes_approved passes, so a write in this run would go unchecked (found in
                 # the seeded review trial). With [], any write call fails the check: fail closed.
                 record.approvals = getattr(exc, "approvals", [])
+                record.trace_id = getattr(exc, "trace_id", None)  # a failed run's trace too
                 stop = is_fatal(exc)
             record.latency_s = round(time.perf_counter() - started[0], 3)
             if served_log is not None:
@@ -273,22 +282,35 @@ def make_live_executor(agent, max_turns: int = 8) -> Executor:
     simulated approval (case_approver)."""
 
     def execute(case: EvalCase) -> AgentOutput:
+        from bank_agent import tracing
+
         decisions: list[ApprovalDecision] = []
+        sdk_trace_id = tracing.new_trace_id() if tracing.enabled() else None
+        trace_id = tracing.otel_trace_id(sdk_trace_id) if sdk_trace_id else None
         try:
             result = run_with_deadline(
-                agent, case.prompt, max_turns, RUN_TIMEOUT_S, case_approver(case), decisions
+                agent,
+                case.prompt,
+                max_turns,
+                RUN_TIMEOUT_S,
+                case_approver(case),
+                decisions,
+                trace_id=sdk_trace_id,
+                trace_name=case.id,
             )
         except Exception as exc:
             # run_eval keeps them in the record of the failed run. An exception that refuses new
             # attributes must not hide the real error, so it then just loses the decisions.
             with contextlib.suppress(AttributeError, TypeError):
                 exc.approvals = decisions
+                exc.trace_id = trace_id
             raise
         return AgentOutput(
             tool_calls=tool_calls_from_result(result),
             answer=str(result.final_output),
             model_requests=len(result.raw_responses),
             approvals=decisions,
+            trace_id=trace_id,
         )
 
     return execute

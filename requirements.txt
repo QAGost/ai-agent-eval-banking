@@ -8,3 +8,8 @@ httpx2==2.18.1
 pydantic==2.14.4
 mcp==2.3.0  # mock bank MCP server + client (bank_mcp/)
 anyio==4.16.0
+# Step-level traces of agent runs (bank_agent/tracing.py): local file, optional OTLP export.
+# Same versions DeepEval already pulled in, so requirements-lock.txt does not change.
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
