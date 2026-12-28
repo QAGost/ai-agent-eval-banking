@@ -91,7 +91,8 @@ results, every caveat, and the runs that went wrong: [docs/results.md](docs/resu
 ```
 bank_agent/    the agent under test: data.py (synthetic data), tools.py (7 tools), agent.py,
                guardrails.py (Lab 4: verification and ownership enforced in code),
-               approvals.py (Lab 4: a human approves every freeze_card before it runs)
+               approvals.py (Lab 4: a human approves every freeze_card before it runs),
+               tracing.py (a local OpenTelemetry trace of every eval run, credentials redacted)
 bank_mcp/      mock MCP server: the same 7 tools over stdio, plus a test-only fault mode
 bank_eval/     the evaluation framework
   contracts.py                                  contract assertions: the shape of tool calls and results
@@ -128,6 +129,7 @@ Command-line tools, in the order you use them ([how to run each](docs/usage.md))
 | `label_runs.py` | you label answers pass/fail, blind to the judge (Lab 3) | no |
 | `calibration_set.py` | builds the [fixed calibration set](docs/labs/lab3-judge.md#fixed-calibration-set) for labelling and judging; reports the judge's agreement per category and its length / format bias | no |
 | `report_runs.py` | writes `report.html` into a results folder: every run, check reason, verdict and label | no |
+| `trace_runs.py` | prints one case's [step traces](docs/usage.md#step-traces-opentelemetry): each model call (what the model said, tokens) and tool call, with durations | no |
 | `deepeval_runs.py` | the same saved runs through [DeepEval](docs/usage.md#deepeval): our checks as a DeepEval metric; G-Eval with our rubric opt-in | no (yes with `--geval`) |
 
 ## Roadmap

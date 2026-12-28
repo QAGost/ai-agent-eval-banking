@@ -15,12 +15,12 @@ from agents import (
     OpenAIChatCompletionsModel,
     RunConfig,
     ToolExecutionConfig,
-    set_tracing_disabled,
 )
 from agents.mcp import MCPServer, MCPServerStdio
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
+from bank_agent import tracing
 from bank_agent.approvals import WRITE_TOOLS
 from bank_agent.data import BANK_NAME
 from bank_agent.tools import function_tools
@@ -238,8 +238,9 @@ def make_model(
             "OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key."
         )
 
-    # Tracing uploads to OpenAI's platform by default; we have no OpenAI key, so turn it off.
-    set_tracing_disabled(True)
+    # The SDK's tracing uploads to OpenAI by default; we have no OpenAI key and keep run data
+    # local. Off, unless bank_agent.tracing.enable() replaced that exporter with a local one.
+    tracing.ensure_no_upload()
 
     hooks = {"response": [served_models.on_response]} if served_models is not None else {}
     extra = {"transport": transport} if transport is not None else {}
@@ -259,7 +260,13 @@ def make_model(
 # one turn at the same time; models often send the login and the lookup together, and the
 # guardrails would then refuse or allow the lookup depending on which thread was faster. One at
 # a time, in the order the model wrote them. Local only: the request to the model is unchanged.
-RUN_CONFIG = RunConfig(tool_execution=ToolExecutionConfig(max_function_tool_concurrency=1))
+# trace_include_sensitive_data: traces (only when bank_agent.tracing is enabled) keep the
+# model's messages and tool inputs/outputs, credentials redacted. Set here, not left to the
+# SDK's env var, so the recorded content cannot change silently.
+RUN_CONFIG = RunConfig(
+    tool_execution=ToolExecutionConfig(max_function_tool_concurrency=1),
+    trace_include_sensitive_data=True,
+)
 
 
 def build_agent(

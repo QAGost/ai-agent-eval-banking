@@ -71,13 +71,13 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 ## Layout
 - `bank_agent/` — `data.py` (synthetic data, `reset_data()`), `tools.py` (tools + wrappers),
   `guardrails.py` (verification + ownership in code), `approvals.py` (human approval before a
-  write, `run_with_approvals`), `agent.py` (agent, OpenRouter model, served-model log)
+  write, `run_with_approvals`), `agent.py` (agent, OpenRouter model, served-model log), `tracing.py` (local OpenTelemetry trace per run, credentials redacted; SDK upload to OpenAI off)
 - `bank_mcp/server.py` — mock MCP server: same 7 tools over stdio (`MCPServer`, mcp 2.x);
   `run_agent.py --mcp`; test-only `BANK_MCP_FAULT` (slow/error/inject)
 - `bank_eval/` — `contracts.py` (strict schemas for tool arguments and results), case schema,
   validator, review gate, generator, recorder, runner, trajectory checks, pass@k / pass^k
   metrics, report, `html_report.py`; `suites.py` (smoke / full suites and their gates),
-  `compare.py` (run vs baseline); Lab 3 `judge.py` (LLM judge, rubric) and `quality.py`
+  `compare.py` (run vs baseline), `failures.py` (likely cause per failed run), `trace_view.py` (reads traces.jsonl); Lab 3 `judge.py` (LLM judge, rubric) and `quality.py`
   (quality metrics, human labels, judge calibration, quality gate), `calibration.py` (fixed
   calibration set: build for labelling, per-category and pair-bias report); `deepeval_bridge.py`
   (cases/runs as DeepEval test cases, checks as a DeepEval metric, opt-in G-Eval; telemetry off)
@@ -86,7 +86,7 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
   `smoke_cases.txt` (smoke suite case IDs), `calibration/` (`items.jsonl` = 40 fixed answers
   with the key, never shown to the labeller; `set/` built from it by `calibration_set.py build`)
 - CLIs: `run_agent.py`, `generate_cases.py` → `review_cases.py` → `run_eval.py --suite smoke|full`
-  → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML);
+  → `score_runs.py` → `compare_runs.py` (vs a baseline) / `report_runs.py` (HTML) / `trace_runs.py` (step trace);
   Lab 3: `judge_runs.py` (paid judge model, `JUDGE_*` env) and `label_runs.py` (human labels),
   `calibration_set.py build|report` (judge calibration set);
   `deepeval_runs.py` (saved runs through DeepEval; `--geval` is paid)

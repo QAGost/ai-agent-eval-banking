@@ -123,6 +123,25 @@ generation (the tools were fine, the answer was not). It is a rule, so read the 
 it; a wrong check (a false failure) can only be found that way
 ([bank_eval/failures.py](../../bank_eval/failures.py), [plan](../test-plans/failure-analysis.md)).
 
+**Tracing a failed run.** The likely cause says *what* went wrong; the trace says *why*. Every
+live eval run writes an OpenTelemetry trace to `traces.jsonl` in the run folder, and
+`python trace_runs.py results/<timestamp> fraud-001 --run 2` prints it as a tree. Tool calls are
+numbered like the failure analysis, so "tool call #2" is the same step in both. Each model call
+shows what the model wrote just before it asked for that call, and each step shows how long it
+took:
+
+```
+turn 2  1.214s
+  chat google/gemma-4-31b-it  1.198s  (1840 in / 22 out tokens)
+    asks for: get_fraud_alerts({"account_id": "masked_account_id_1234"})
+  tool call #2 get_fraud_alerts  0.002s
+    args: {"account_id": "masked_account_id_1234"}
+    result: {"error": "not_authorized", "message": "Refused: this account_id does not belong ...
+```
+
+(An illustration of the format, not a recorded run.) Credentials are redacted in the trace
+([bank_agent/tracing.py](../../bank_agent/tracing.py), [plan](../test-plans/step-traces.md)).
+
 **Human in the loop.** Generated cases are only candidates. Invalid ones (unknown tools or IDs,
 contradictions, impossible expectations such as a wrong PIN with account tools expected) cannot
 be approved. Approved cases are stamped with `approved_by` / `approved_at`. The seed cases were
@@ -148,6 +167,9 @@ python score_runs.py results/<timestamp>
 
 # 5. What got worse against a baseline (offline)
 python compare_runs.py results/<baseline> results/<candidate>
+
+# 6. Step-level trace of one case's runs (offline)
+python trace_runs.py results/<timestamp> <case_id> [--run N] [--full]
 ```
 
 **Test tiers.** Like any product, the agent gets cheap checks often and expensive ones when they
