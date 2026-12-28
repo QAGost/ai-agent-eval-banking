@@ -15,12 +15,14 @@ AI is used in two places, and AI output is never trusted unchecked:
   - `reviewer`: reviews every code, test, CI or dependency change against the project rules
     (secrets, synthetic data, masking, offline tests, evaluation rules) before a commit.
     Docs-only changes get a self-check instead, to keep token cost proportional to risk.
-    High-risk changes (approvals, guardrails, write tools, safety checks) also get a second
-    review on another vendor's model: Gemini (`gemini-4-hydrogen-high`, pinned), run through
-    Google's Antigravity tool. The author and the `reviewer` are
-    both Claude, so they share blind spots: an accepted risk, with its mitigations in
-    [Roles and independence](test-strategy.md#11-roles-and-independence). Two trials on
-    the approval-checkpoint change (Dec 2026) set this policy:
+    The author and the `reviewer` are both Claude, so they share blind spots: an accepted
+    risk, with its mitigations in
+    [Roles and independence](test-strategy.md#11-roles-and-independence). From 2026-12-26
+    to 2026-12-28, high-risk changes also got a second review from Gemini
+    (`gemini-4-hydrogen-high`, pinned) through Google's Antigravity tool. It was dropped
+    because the tool's quota kept running out and the review often did not run, which
+    weakens independence (see the first trial below). Two trials on the approval-checkpoint
+    change (Dec 2026) set the policy:
     - **Three vendors, same brief:** the Claude reviewer's 6 findings all held up; Gemini (via
       Antigravity, its default model then) found the two most serious approval bugs, which the
       Claude reviewer missed.
