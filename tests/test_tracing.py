@@ -35,6 +35,13 @@ def tracing_off_afterwards():
     tracing.disable()
 
 
+@pytest.fixture(autouse=True)
+def dummy_api_key(monkeypatch):
+    """make_model needs a key even with the fake OpenRouter transport. CI has no .env, so
+    without this the tests pass locally (real .env) and fail in CI. Never a real key."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "offline-test")
+
+
 @pytest.fixture
 def otlp_unset(monkeypatch):
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
