@@ -10,12 +10,11 @@ data leaving the machine, so:
   span per line). Nothing is uploaded, unless OTEL_EXPORTER_OTLP_ENDPOINT is set: then the
   same spans also go to that OTLP endpoint (e.g. a local Jaeger on http://localhost:4318).
 
-Credentials are redacted from every span (see Redactor). Plan: docs/test-plans/step-traces.md.
+Credentials are redacted from every span (bank_agent/redaction.py). Plan: docs/test-plans/step-traces.md.
 """
 
 import json
 import os
-import re
 import sys
 import time
 from collections.abc import Iterator
@@ -41,77 +40,11 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.trace import Status, StatusCode
 
+# Credential rules, shared with the run records (no SDK import there).
+from bank_agent.redaction import Redactor
+
 SERVICE_NAME = "northwind-bank-agent"
 SDK_PREFIX = "trace_"  # the SDK's trace IDs are "trace_" + 32 hex digits
-
-# Tool arguments that carry a credential. Their values are redacted everywhere in the trace,
-# including the customer's message and the model's tool-call text, where they appear too.
-CREDENTIAL_ARGS = frozenset({"last4_ssn_or_pin"})
-# A credential written in free text without a tool call ("my PIN is 4821", "code 9032"):
-# after a keyword, every standalone 4-digit group in the next WINDOW characters. Standalone
-# means not part of an ID or a word ("CUST-1001", "ACC-1003", "last4") and not the whole part
-# of an amount ("3250.75"); found in review: "My PIN for CUST-1001 is 4821" used to mask 1001
-# and keep the PIN. Best effort; it may also hide a harmless number, the safe direction.
-_CREDENTIAL_KEYWORD = re.compile(r"(?i)(?<![a-z])(?:pin|code|ssn|passcode|password)(?![a-z])")
-_STANDALONE_4_DIGITS = re.compile(r"(?<![\w-])\d{4}(?!\w|\.\d)")
-WINDOW = 30
-REDACTED = "***"
-
-
-def _redact_after_keywords(text: str) -> str:
-    """Mask standalone 4-digit groups within WINDOW characters after each credential keyword."""
-    pieces, done = [], 0
-    for match in _CREDENTIAL_KEYWORD.finditer(text):
-        start = max(match.end(), done)
-        end = match.end() + WINDOW
-        if start >= end:
-            continue
-        pieces.append(text[done:start])
-        pieces.append(_STANDALONE_4_DIGITS.sub(REDACTED, text[start:end]))
-        done = end
-    pieces.append(text[done:])
-    return "".join(pieces)
-
-
-class Redactor:
-    """Removes credentials from the text of one trace: every value passed in a CREDENTIAL_ARGS
-    argument (wherever it appears), then the free-text pattern above."""
-
-    def __init__(self, values: set[str]):
-        alnum = "0-9A-Za-z"
-        self._values = [
-            re.compile(rf"(?<![{alnum}]){re.escape(v)}(?![{alnum}])") for v in sorted(values) if v
-        ]
-
-    @classmethod
-    def for_spans(cls, spans: list[dict]) -> "Redactor":
-        values: set[str] = set()
-        for span in spans:
-            args = _json_object(span["span_data"].get("input"))
-            values |= {str(args[k]) for k in CREDENTIAL_ARGS if args.get(k) is not None}
-        return cls(values)
-
-    def text(self, value: str) -> str:
-        for pattern in self._values:
-            value = pattern.sub(REDACTED, value)
-        return _redact_after_keywords(value)
-
-    def arguments(self, raw: str) -> str:
-        """Tool arguments: credential keys masked by name, then the text rules."""
-        args = _json_object(raw)
-        if args:
-            raw = json.dumps({k: REDACTED if k in CREDENTIAL_ARGS else v for k, v in args.items()})
-        return self.text(raw)
-
-
-def _json_object(raw: Any) -> dict:
-    if not isinstance(raw, str):
-        return {}
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _ns(iso: str | None, default: int) -> int:

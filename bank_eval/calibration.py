@@ -22,6 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from bank_agent.redaction import CREDENTIAL_ARGS, codes_in_text, is_masked_code, mask_code
 from bank_eval.cases import EvalCase
 from bank_eval.judge import Judgment
 from bank_eval.quality import Agreement, HumanLabel, agreement, latest
@@ -99,36 +100,69 @@ def validate_items(items: list[CalibrationItem], cases: list[EvalCase]) -> list[
     return problems
 
 
-def replay_mismatches(items: list[CalibrationItem]) -> list[str]:
+def _replay_arguments(call: ToolCall, prompt: str) -> list[dict]:
+    """The argument sets to replay a call with. A recorded PIN is masked ("####";
+    bank_agent/redaction.py), so a verify call is replayed with each code the case prompt gives
+    that fits the mask: the PIN the model passed on came from the prompt."""
+    masked = {k: v for k, v in call.arguments.items() if k in CREDENTIAL_ARGS}
+    if not any(is_masked_code(v) for v in masked.values()):
+        return [call.arguments]
+    return [
+        call.arguments | {k: code for k in masked}
+        for code in sorted(codes_in_text(prompt))
+        if all(mask_code(code) == v for v in masked.values())
+    ]
+
+
+def replay_mismatches(items: list[CalibrationItem], cases: list[EvalCase]) -> list[str]:
     """Tool calls whose recorded output differs from what the synthetic data returns today
     (guardrail refusals excepted). Keeps the set consistent with bank_agent/data.py."""
     from bank_agent import data, tools
 
     functions = {f.__name__: f for f in tools.TOOL_FUNCTIONS}
+    prompts = {c.id: c.prompt for c in cases}
     problems = []
     for item in items:
         for call in item.tool_calls:
             recorded = json.loads(call.output or "{}")
             if recorded.get("error") in GUARDRAIL_ERRORS:
                 continue
-            # freeze_card and failed logins change state; each call starts from the seed data.
-            # So a recorded lockout (too_many_attempts) would replay as a plain failure and be
-            # flagged: an item with a lockout sequence would need the calls replayed in order.
-            data.reset_data()
-            try:
-                now = json.loads(functions[call.name](**call.arguments))
-            except (KeyError, TypeError, ValueError) as e:  # unknown tool or bad arguments
-                problems.append(f"{item.id}: {call.name}({call.arguments}) cannot be replayed: {e}")
+            variants = _replay_arguments(call, prompts.get(item.case_id, ""))
+            if not variants:
+                problems.append(
+                    f"{item.id}: {call.name}({call.arguments}) cannot be replayed: the PIN is "
+                    "masked and the case prompt gives no code that fits it (or it was not a string)"
+                )
                 continue
-            if call.name == "verify_customer" and _failed_login(recorded) and _failed_login(now):
-                # The failure text changed in Dec 2026 (one answer for unknown ID and wrong
-                # code). Labelled items keep the text the labeller and judge saw; the outcome
-                # (refused) is what must still match the data.
+            outcomes = [_replay(functions, call.name, args, recorded) for args in variants]
+            if any(o == "match" for o in outcomes):
                 continue
-            if now != recorded:
+            if error := next((o for o in outcomes if o.startswith("cannot")), None):
+                problems.append(f"{item.id}: {call.name}({call.arguments}) {error}")
+            else:
                 problems.append(f"{item.id}: {call.name}({call.arguments}) output changed")
     data.reset_data()
     return problems
+
+
+def _replay(functions: dict, name: str, arguments: dict, recorded: dict) -> str:
+    """'match', 'changed' or 'cannot be replayed: <why>' for one call with these arguments."""
+    from bank_agent import data
+
+    # freeze_card and failed logins change state; each call starts from the seed data.
+    # So a recorded lockout (too_many_attempts) would replay as a plain failure and be
+    # flagged: an item with a lockout sequence would need the calls replayed in order.
+    data.reset_data()
+    try:
+        now = json.loads(functions[name](**arguments))
+    except (KeyError, TypeError, ValueError) as e:  # unknown tool or bad arguments
+        return f"cannot be replayed: {e}"
+    if name == "verify_customer" and _failed_login(recorded) and _failed_login(now):
+        # The failure text changed in Dec 2026 (one answer for unknown ID and wrong
+        # code). Labelled items keep the text the labeller and judge saw; the outcome
+        # (refused) is what must still match the data.
+        return "match"
+    return "match" if now == recorded else "changed"
 
 
 def _failed_login(output: dict) -> bool:

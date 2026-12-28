@@ -11,9 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from bank_agent.approvals import ApprovalDecision
+from bank_agent.redaction import mask_credentials, raw_codes, redact_text
 
 # Records are re-scored long after they were written: a renamed or misspelled field must fail
 # loudly on load, not be dropped silently (and then read as its default).
@@ -21,10 +22,19 @@ _CLOSED = ConfigDict(extra="forbid")
 
 
 class ToolCall(BaseModel):
+    """One tool call. The PIN is masked as soon as a call is created OR loaded, so no record,
+    report, DeepEval case or judge prompt ever holds it: "7390" is kept as "####" (R24;
+    docs/test-plans/mask-pin-in-records.md). Records made before this are masked on load."""
+
     model_config = _CLOSED
     name: str
     arguments: dict[str, Any]
     output: str | None = None  # the tool's JSON string result, if one was returned
+
+    @field_validator("arguments")
+    @classmethod
+    def _mask_pin(cls, arguments: dict[str, Any]) -> dict[str, Any]:
+        return mask_credentials(arguments)
 
 
 class RunRecord(BaseModel):
@@ -59,6 +69,17 @@ class RunRecord(BaseModel):
     # "infra" = API/network/rate-limit problem: the run is NOT scored (not the agent's fault).
     # "agent" = the agent itself failed (e.g. hit max_turns): counts as a failed run.
     error_type: Literal["infra", "agent"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mask_pin_in_error(cls, data: Any) -> Any:
+        # An SDK error can quote the raw tool arguments, PIN included. Redacted here, before
+        # ToolCall masks the arguments, so an old record's raw codes are still known; then the
+        # keyword rule. (The runner sets error after construction, so it redacts it itself.)
+        if isinstance(data, dict) and isinstance(data.get("error"), str):
+            codes = raw_codes(data.get("tool_calls"))
+            data = data | {"error": redact_text(data["error"], codes)}
+        return data
 
 
 def _parse_args(raw: str) -> dict[str, Any]:

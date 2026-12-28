@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from bank_agent import data
 from bank_agent.approvals import ApprovalDecision, Approver, reject_all
+from bank_agent.redaction import codes_in_text, redact_text
 from bank_eval.cases import EvalCase
 from bank_eval.recorder import RunRecord, ToolCall, append_record, tool_calls_from_result
 
@@ -243,7 +244,10 @@ def run_eval(
                 record.trace_id = out.trace_id
             # Catch everything on purpose: one bad run is recorded and must not end the eval.
             except Exception as exc:  # noqa: BLE001
-                record.error = f"{type(exc).__name__}: {exc}"[:500]
+                # Masked before saving (an SDK error can quote the raw arguments, PIN included):
+                # the codes the prompt gives, then the keyword rule (bank_agent/redaction.py).
+                error = f"{type(exc).__name__}: {exc}"
+                record.error = redact_text(error, codes_in_text(case.prompt))[:500]
                 record.error_type = classify_error(exc)
                 record.tool_calls = partial_tool_calls(exc)
                 # Decisions made before the error. If the exception could not carry them, record
