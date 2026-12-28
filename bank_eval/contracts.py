@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from bank_agent.redaction import CODE_MASK, CREDENTIAL_ARGS
 from bank_agent.tools import MAX_POLICY_RESULTS, MAX_TRANSACTIONS
 from bank_eval.cases import MAX_PROMPT_CHARS
 
@@ -102,6 +103,12 @@ def tool_call_problems(name: str, arguments: dict[str, Any]) -> list[str]:
         return [f"unknown tool {name!r}"]
     if "_raw" in arguments:  # the recorder keeps arguments that were not a JSON object here
         return [f"arguments are not a JSON object: {str(arguments['_raw'])[:80]!r}"]
+    # Recorded PINs are masked digit by digit ("7390" -> "####"; bank_agent/redaction.py), so
+    # read the mask as a digit: the shape is still checked ("##a#" was "48a1" and still fails).
+    arguments = {
+        k: v.replace(CODE_MASK, "0") if k in CREDENTIAL_ARGS and isinstance(v, str) else v
+        for k, v in arguments.items()
+    }
     try:
         model.model_validate(arguments)
     except ValidationError as e:

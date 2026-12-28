@@ -16,7 +16,6 @@ import argparse
 import sys
 from pathlib import Path
 
-from bank_agent.tracing import CREDENTIAL_ARGS, Redactor
 from bank_eval.recorder import load_records
 from bank_eval.trace_view import format_trace, load_spans, spans_for
 
@@ -48,17 +47,8 @@ def main() -> int:
     spans = load_spans(traces_path) if traces_path.exists() else []
 
     for record in records:
-        # The error text comes from runs.jsonl, which is not redacted: an SDK error can quote raw
-        # tool arguments, the PIN included (found in review).
-        redact = Redactor(
-            {
-                str(call.arguments[k])
-                for call in record.tool_calls
-                for k in CREDENTIAL_ARGS
-                if call.arguments.get(k) is not None
-            }
-        )
-        error = redact.text(record.error) if record.error else None
+        # The error is already redacted: RunRecord masks the PIN when a record is loaded.
+        error = record.error
         outcome = f"ERROR {record.error_type}: {error}" if error else "finished"
         print(f"\n{record.case_id} run {record.run} ({outcome}, {record.latency_s:.1f}s)")
         if record.trace_id is None:

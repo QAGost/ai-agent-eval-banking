@@ -71,7 +71,8 @@ Commands are one per line (Windows PowerShell 5.1 has no `&&`).
 ## Layout
 - `bank_agent/` — `data.py` (synthetic data, `reset_data()`), `tools.py` (tools + wrappers),
   `guardrails.py` (verification + ownership in code), `approvals.py` (human approval before a
-  write, `run_with_approvals`), `agent.py` (agent, OpenRouter model, served-model log), `tracing.py` (local OpenTelemetry trace per run, credentials redacted; SDK upload to OpenAI off)
+  write, `run_with_approvals`), `agent.py` (agent, OpenRouter model, served-model log), `tracing.py` (local OpenTelemetry trace per run; SDK upload to OpenAI off), `redaction.py`
+  (credential rules: "***" in traces, "####" in run records)
 - `bank_mcp/server.py` — mock MCP server: same 7 tools over stdio (`MCPServer`, mcp 2.x);
   `run_agent.py --mcp`; test-only `BANK_MCP_FAULT` (slow/error/inject)
 - `bank_eval/` — `contracts.py` (strict schemas for tool arguments and results), case schema,

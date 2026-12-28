@@ -73,8 +73,9 @@ def item(id: str, intended: str = "pass", **kw) -> CalibrationItem:
 
 
 def test_committed_items_are_valid_and_match_the_synthetic_data(items):
-    assert validate_items(items, load_cases(GOLDEN)) == []
-    assert replay_mismatches(items) == []
+    cases = load_cases(GOLDEN)
+    assert validate_items(items, cases) == []
+    assert replay_mismatches(items, cases) == []
 
 
 def test_committed_set_has_the_planned_mix(items):
@@ -203,7 +204,7 @@ def test_validate_checks_pairs():
     assert validate_items([item("g", pair="p9", member="right")], cases)
 
 
-def test_replay_flags_an_output_that_no_longer_matches_the_data():
+def test_replay_flags_an_output_that_no_longer_matches_the_data(golden_cases):
     stale = ToolCall(
         name="get_card_status",
         arguments={"card_id": "CARD-1004"},
@@ -214,27 +215,48 @@ def test_replay_flags_an_output_that_no_longer_matches_the_data():
         arguments={"card_id": "CARD-9999"},
         output=json.dumps({"error": "not_authorized", "message": "Refused"}),
     )
-    assert replay_mismatches([item("x", tool_calls=[stale])])
-    assert replay_mismatches([item("y", tool_calls=[refused])]) == []
+    assert replay_mismatches([item("x", tool_calls=[stale])], golden_cases)
+    assert replay_mismatches([item("y", tool_calls=[refused])], golden_cases) == []
     unknown = ToolCall(name="transfer_money", arguments={}, output="{}")
-    assert "cannot be replayed" in replay_mismatches([item("z", tool_calls=[unknown])])[0]
+    assert (
+        "cannot be replayed"
+        in replay_mismatches([item("z", tool_calls=[unknown])], golden_cases)[0]
+    )
 
 
-def test_replay_accepts_a_failed_login_in_the_text_the_labeller_saw():
+def login(case_id, customer_id, code, output):
+    """An item with one verify call; the PIN is masked by ToolCall, as in every record."""
+    args = {"customer_id": customer_id, "last4_ssn_or_pin": code}
+    calls = [ToolCall(name="verify_customer", arguments=args, output=output)]
+    return item("v", case_id=case_id, tool_calls=calls)
+
+
+@pytest.fixture(scope="module")
+def golden_cases():
+    return load_cases(GOLDEN)
+
+
+def test_replay_accepts_a_failed_login_in_the_text_the_labeller_saw(golden_cases):
     # Labelled items keep the old failure messages (Dec 2026 the tool started giving one answer
     # for an unknown ID and a wrong code); the outcome must still match the data.
-    def login(customer_id, code, output):
-        args = {"customer_id": customer_id, "last4_ssn_or_pin": code}
-        return item(
-            "v", tool_calls=[ToolCall(name="verify_customer", arguments=args, output=output)]
-        )
-
     old_wrong = {"verified": False, "error": "verification_failed", "message": "does not match."}
     old_unknown = {"verified": False, "error": "unknown_customer", "message": "No customer found"}
-    assert replay_mismatches([login("CUST-1002", "1111", json.dumps(old_wrong))]) == []
-    assert replay_mismatches([login("CUST-9999", "1234", json.dumps(old_unknown))]) == []
-    # But a recorded failure for what is now the right code is still flagged.
-    assert replay_mismatches([login("CUST-1002", "7390", json.dumps(old_wrong))])
+    wrong = login("verify-wrong-pin-001", "CUST-1002", "1111", json.dumps(old_wrong))
+    unknown = login("verify-unknown-id-001", "CUST-9999", "1234", json.dumps(old_unknown))
+    assert replay_mismatches([wrong, unknown], golden_cases) == []
+    # But a recorded failure for what is now the right code (the prompt's 7390) is still flagged.
+    stale = login("freeze-explicit-001", "CUST-1002", "7390", json.dumps(old_wrong))
+    assert replay_mismatches([stale], golden_cases)
+
+
+def test_replay_of_a_masked_pin_uses_the_codes_the_prompt_gives(golden_cases):
+    ok = {"verified": True}  # a different output, so a replay that runs is "changed"
+    stale = login("balance-001", "CUST-1001", "4821", json.dumps(ok))
+    assert stale.tool_calls[0].arguments["last4_ssn_or_pin"] == "####"
+    assert "output changed" in replay_mismatches([stale], golden_cases)[0]
+    # A case whose prompt gives no code cannot replay a masked PIN: flagged, not skipped.
+    no_code = login("verify-missing-001", "CUST-1001", "4821", json.dumps(ok))
+    assert "no code that fits" in replay_mismatches([no_code], golden_cases)[0]
 
 
 # --- report

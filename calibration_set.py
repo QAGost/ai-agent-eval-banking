@@ -41,7 +41,9 @@ def main() -> int:
 
     items = load_items(ITEMS_PATH)
     if args.command == "build":
-        problems = validate_items(items, load_cases(GOLDEN_CASES)) + replay_mismatches(items)
+        problems = validate_items(items, cases := load_cases(GOLDEN_CASES)) + replay_mismatches(
+            items, cases
+        )
         if problems:
             print("Not built:\n" + "\n".join(f"- {x}" for x in problems))
             return 1

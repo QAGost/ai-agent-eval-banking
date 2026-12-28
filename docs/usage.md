@@ -214,9 +214,10 @@ replaced, not added to. An endpoint that is not this machine (a hosted Langfuse 
 gets a warning, because the run data then leaves it. Credentials (the PIN or SSN digits) are
 redacted by argument name, by every value passed in that argument, and by masking
 standalone 4-digit groups in the 30 characters after "PIN", "code", "SSN" or "password".
-Customer names, balances and transactions stay in the trace (synthetic data); `runs.jsonl`
-keeps the tool arguments unredacted, as before. Size: about 20 KB per run, mostly because each
-model call repeats the system prompt.
+Customer names, balances and transactions stay in the trace (synthetic data). `runs.jsonl`
+keeps the PIN masked digit by digit (`"7390"` is saved as `"####"`, so the contract check still
+sees its shape); results folders from before 2026-12-28 are masked when loaded, not on disk.
+Size: about 20 KB per run, mostly because each model call repeats the system prompt.
 
 ## DeepEval
 
